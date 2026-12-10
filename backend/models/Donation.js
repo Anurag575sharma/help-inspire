@@ -5,6 +5,8 @@ const donationSchema = new mongoose.Schema({
   donorName: { type: String, required: true },
   donorEmail: { type: String, default: "" },
   amount: { type: Number, required: true },
+  units: { type: Number, default: 0 },
+  photoUrl: { type: String, default: "" },
   orderId: { type: String, required: true, unique: true },
   paymentId: { type: String },
   status: { type: String, enum: ["created", "paid", "failed"], default: "created", index: true },

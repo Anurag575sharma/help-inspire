@@ -3,7 +3,8 @@ const router = express.Router();
 const Campaign = require("../models/Campaign");
 const Donation = require("../models/Donation");
 const Settings = require("../models/Settings");
-const { upload, uploadToCloudinary } = require("../utils/cloudinary");
+const { upload, uploadToCloudinary, deleteFromCloudinary, deleteManyFromCloudinary } = require("../utils/cloudinary");
+const { sanitizeBranding, getDefaultBrand, resolveBrand } = require("../utils/brand");
 
 // Get all visible campaigns (public) with donor counts
 router.get("/campaigns", async (req, res) => {
@@ -52,13 +53,36 @@ router.get("/campaign/:id", async (req, res) => {
 // Create a new campaign (admin only)
 router.post("/campaign", async (req, res) => {
   try {
-    const { title, description, image, images, targetAmount, adminPassword } = req.body;
+    const { title, description, image, images, adminPassword } = req.body;
 
     if (adminPassword !== process.env.ADMIN_PASSWORD) {
       return res.status(401).json({ error: "Wrong admin password." });
     }
 
-    const campaign = await Campaign.create({ title, description, image, images: images || [], targetAmount, shareMessage: req.body.shareMessage || "" });
+    const goalType = req.body.goalType === "quantity" ? "quantity" : "amount";
+    const doc = {
+      title, description, image, images: images || [],
+      shareMessage: req.body.shareMessage || "",
+      goalType,
+      allowCustomAmount: req.body.allowCustomAmount !== false,
+      branding: sanitizeBranding(req.body.branding),
+    };
+
+    if (goalType === "quantity") {
+      const unitPrice = Number(req.body.unitPrice) || 0;
+      const targetUnits = Number(req.body.targetUnits) || 0;
+      if (!req.body.unitLabel || unitPrice < 1 || targetUnits < 1) {
+        return res.status(400).json({ error: "Unit label, price per unit, and target count are required for quantity campaigns." });
+      }
+      doc.unitLabel = String(req.body.unitLabel).trim();
+      doc.unitPrice = unitPrice;
+      doc.targetUnits = targetUnits;
+      doc.targetAmount = unitPrice * targetUnits;
+    } else {
+      doc.targetAmount = Number(req.body.targetAmount);
+    }
+
+    const campaign = await Campaign.create(doc);
     res.json(campaign);
   } catch (err) {
     res.status(500).json({ error: "Something went wrong." });
@@ -95,6 +119,7 @@ router.delete("/campaign/:id", async (req, res) => {
     const campaign = await Campaign.findByIdAndDelete(req.params.id);
     if (!campaign) return res.status(404).json({ error: "Campaign not found" });
 
+    deleteManyFromCloudinary([campaign.image, ...(campaign.images || []), campaign.branding?.logo]);
     res.json({ message: "Campaign deleted." });
   } catch (err) {
     res.status(500).json({ error: "Something went wrong." });
@@ -114,11 +139,38 @@ router.put("/campaign/:id", async (req, res) => {
     if (description) updates.description = description;
     if (image) updates.image = image;
     if (images) updates.images = images;
-    if (targetAmount) updates.targetAmount = Number(targetAmount);
     if (req.body.shareMessage !== undefined) updates.shareMessage = req.body.shareMessage;
+    if (req.body.branding !== undefined) updates.branding = sanitizeBranding(req.body.branding);
+    if (req.body.allowCustomAmount !== undefined) updates.allowCustomAmount = req.body.allowCustomAmount !== false;
+
+    if (req.body.goalType === "quantity") {
+      const unitPrice = Number(req.body.unitPrice) || 0;
+      const targetUnits = Number(req.body.targetUnits) || 0;
+      updates.goalType = "quantity";
+      updates.unitLabel = (req.body.unitLabel || "").trim();
+      updates.unitPrice = unitPrice;
+      updates.targetUnits = targetUnits;
+      updates.targetAmount = unitPrice * targetUnits;
+    } else if (req.body.goalType === "amount") {
+      updates.goalType = "amount";
+      if (targetAmount) updates.targetAmount = Number(targetAmount);
+    } else if (targetAmount) {
+      updates.targetAmount = Number(targetAmount);
+    }
+
+    const old = await Campaign.findById(req.params.id);
+    if (!old) return res.status(404).json({ error: "Campaign not found" });
 
     const campaign = await Campaign.findByIdAndUpdate(req.params.id, updates, { new: true });
-    if (!campaign) return res.status(404).json({ error: "Campaign not found" });
+
+    // Clean up any of our images that were removed or replaced by this edit
+    const newImages = campaign.images || [];
+    const removed = (old.images || []).filter((u) => !newImages.includes(u));
+    if (old.image && old.image !== campaign.image && !newImages.includes(old.image)) removed.push(old.image);
+    const oldLogo = old.branding?.logo;
+    const newLogo = campaign.branding?.logo;
+    if (oldLogo && oldLogo !== newLogo) removed.push(oldLogo);
+    deleteManyFromCloudinary(removed);
 
     res.json(campaign);
   } catch (err) {
@@ -298,17 +350,20 @@ router.post("/admin/manual-donation", async (req, res) => {
     const { campaignId, donorName, donorEmail, amount, transactionId } = req.body;
     if (!campaignId || !donorName || !amount) return res.status(400).json({ error: "Campaign, name, and amount are required." });
 
+    const units = Number(req.body.units) || 0;
     await Donation.create({
       campaignId,
       donorName: donorName.replace(/<[^>]*>/g, "").trim(),
       donorEmail: donorEmail || "",
       amount: Number(amount),
+      units,
+      photoUrl: typeof req.body.photoUrl === "string" ? req.body.photoUrl : "",
       orderId: transactionId || `manual_${Date.now()}`,
       paymentId: "manual",
       status: "paid",
     });
 
-    await Campaign.findByIdAndUpdate(campaignId, { $inc: { collectedAmount: Number(amount) } });
+    await Campaign.findByIdAndUpdate(campaignId, { $inc: { collectedAmount: Number(amount), collectedUnits: units } });
 
     res.json({ message: "Donation recorded." });
   } catch (err) {
@@ -344,17 +399,19 @@ router.post("/admin/approve-donation/:id", async (req, res) => {
     );
     if (!donation) return res.status(404).json({ error: "Donation not found or already approved." });
 
-    await Campaign.findByIdAndUpdate(donation.campaignId, { $inc: { collectedAmount: donation.amount } });
+    await Campaign.findByIdAndUpdate(donation.campaignId, { $inc: { collectedAmount: donation.amount, collectedUnits: donation.units || 0 } });
 
     if (donation.donorEmail) {
       const { sendDonationReceipt } = require("../utils/mailer");
       const campaign = await Campaign.findById(donation.campaignId);
+      const brand = await resolveBrand(campaign);
       sendDonationReceipt({
         donorName: donation.donorName,
         donorEmail: donation.donorEmail,
         amount: donation.amount,
         campaignTitle: campaign?.title || "Campaign",
         paymentId: "UPI Payment",
+        brand,
       });
     }
 
@@ -372,6 +429,7 @@ router.delete("/admin/reject-donation/:id", async (req, res) => {
     }
     const donation = await Donation.findOneAndDelete({ _id: req.params.id, status: "created", paymentId: "upi_pending" });
     if (!donation) return res.status(404).json({ error: "Donation not found." });
+    if (donation.photoUrl) deleteFromCloudinary(donation.photoUrl);
     res.json({ message: "Donation rejected." });
   } catch (err) {
     res.status(500).json({ error: "Something went wrong." });
@@ -388,8 +446,9 @@ router.delete("/admin/donation/:id", async (req, res) => {
     if (!donation) return res.status(404).json({ error: "Donation not found." });
 
     if (donation.status === "paid") {
-      await Campaign.findByIdAndUpdate(donation.campaignId, { $inc: { collectedAmount: -donation.amount } });
+      await Campaign.findByIdAndUpdate(donation.campaignId, { $inc: { collectedAmount: -donation.amount, collectedUnits: -(donation.units || 0) } });
     }
+    if (donation.photoUrl) deleteFromCloudinary(donation.photoUrl);
     res.json({ message: "Donation deleted." });
   } catch (err) {
     res.status(500).json({ error: "Something went wrong." });
@@ -408,6 +467,51 @@ router.patch("/admin/campaign/:id/amount", async (req, res) => {
     const campaign = await Campaign.findByIdAndUpdate(req.params.id, { collectedAmount: Number(collectedAmount) }, { new: true });
     if (!campaign) return res.status(404).json({ error: "Campaign not found." });
     res.json(campaign);
+  } catch (err) {
+    res.status(500).json({ error: "Something went wrong." });
+  }
+});
+
+// Set or clear a donation's photo (admin — used to add a photo for a donor who didn't)
+router.patch("/admin/donation/:id/photo", async (req, res) => {
+  try {
+    if (req.headers["x-admin-password"] !== process.env.ADMIN_PASSWORD) {
+      return res.status(401).json({ error: "Unauthorized." });
+    }
+    const photoUrl = typeof req.body.photoUrl === "string" ? req.body.photoUrl : "";
+    const existing = await Donation.findById(req.params.id);
+    if (!existing) return res.status(404).json({ error: "Donation not found." });
+    const oldPhoto = existing.photoUrl;
+    existing.photoUrl = photoUrl;
+    await existing.save();
+    if (oldPhoto && oldPhoto !== photoUrl) deleteFromCloudinary(oldPhoto);
+    res.json({ message: "Photo updated.", photoUrl });
+  } catch (err) {
+    res.status(500).json({ error: "Something went wrong." });
+  }
+});
+
+// Get global default brand (public) — campaign branding falls back to this
+router.get("/settings/brand-default", async (req, res) => {
+  try {
+    res.json(await getDefaultBrand());
+  } catch (err) {
+    res.status(500).json({ error: "Something went wrong." });
+  }
+});
+
+// Update global default brand (admin)
+router.post("/admin/settings/brand-default", async (req, res) => {
+  try {
+    if (req.headers["x-admin-password"] !== process.env.ADMIN_PASSWORD) {
+      return res.status(401).json({ error: "Unauthorized." });
+    }
+    const existing = await Settings.findOne({ key: "brandDefault" });
+    const oldLogo = existing?.value?.logo;
+    const value = sanitizeBranding(req.body.brand);
+    await Settings.findOneAndUpdate({ key: "brandDefault" }, { value }, { upsert: true });
+    if (oldLogo && oldLogo !== value.logo) deleteFromCloudinary(oldLogo);
+    res.json({ message: "Default brand updated.", brand: value });
   } catch (err) {
     res.status(500).json({ error: "Something went wrong." });
   }

@@ -1,9 +1,23 @@
 const express = require("express");
 const https = require("https");
+const rateLimit = require("express-rate-limit");
 const router = express.Router();
 const Donation = require("../models/Donation");
 const Campaign = require("../models/Campaign");
 const { sendDonationReceipt } = require("../utils/mailer");
+const { upload, uploadToCloudinary } = require("../utils/cloudinary");
+
+// Public donor photo upload — image-only (enforced by multer), size-limited, rate-limited
+const photoUploadLimiter = rateLimit({ windowMs: 60 * 1000, max: 10, message: { error: "Please wait before uploading again." } });
+router.post("/upload", photoUploadLimiter, upload.single("image"), async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: "No image provided." });
+    const url = await uploadToCloudinary(req.file.buffer);
+    res.json({ url });
+  } catch (err) {
+    res.status(500).json({ error: "Upload failed." });
+  }
+});
 
 const CF_BASE = process.env.CASHFREE_ENV === "production"
   ? "https://api.cashfree.com/pg"
@@ -49,6 +63,8 @@ router.post("/record-upi-donation", async (req, res) => {
     if (typeof donorName !== "string" || donorName.length > 100) return res.status(400).json({ error: "Invalid name." });
 
     const safeName = donorName.replace(/<[^>]*>/g, "").trim();
+    const units = Number(req.body.units) || 0;
+    const photoUrl = typeof req.body.photoUrl === "string" ? req.body.photoUrl : "";
 
     const campaign = await Campaign.findById(campaignId);
     if (!campaign) return res.status(404).json({ error: "Campaign not found." });
@@ -59,6 +75,8 @@ router.post("/record-upi-donation", async (req, res) => {
       donorName: safeName,
       donorEmail: donorEmail || "",
       amount: Number(amount),
+      units,
+      photoUrl,
       orderId: `upi_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
       paymentId: "upi_pending",
       status: "created",
@@ -155,12 +173,15 @@ router.post("/verify-payment", async (req, res) => {
     }, { new: true });
 
     if (donation.donorEmail) {
+      const { resolveBrand } = require("../utils/brand");
+      const brand = await resolveBrand(campaign);
       sendDonationReceipt({
         donorName: donation.donorName,
         donorEmail: donation.donorEmail,
         amount: donation.amount,
         campaignTitle: campaign.title,
         paymentId: orderId,
+        brand,
       });
     }
 
@@ -173,13 +194,21 @@ router.post("/verify-payment", async (req, res) => {
 // Top donors for a campaign
 router.get("/donors/:campaignId", async (req, res) => {
   try {
-    const donors = await Donation.aggregate([
+    const rows = await Donation.aggregate([
       { $match: { campaignId: new (require("mongoose").Types.ObjectId)(req.params.campaignId), status: "paid" } },
-      { $group: { _id: "$donorName", totalAmount: { $sum: "$amount" }, count: { $sum: 1 } } },
+      { $sort: { createdAt: -1 } },
+      { $group: { _id: "$donorName", totalAmount: { $sum: "$amount" }, totalUnits: { $sum: "$units" }, count: { $sum: 1 }, photos: { $push: "$photoUrl" } } },
       { $sort: { totalAmount: -1 } },
       { $limit: 10 },
-      { $project: { _id: 0, donorName: "$_id", amount: "$totalAmount", count: 1 } },
     ]);
+    // Dedup by name; use the most recent non-empty photo for each donor
+    const donors = rows.map((r) => ({
+      donorName: r._id,
+      amount: r.totalAmount,
+      units: r.totalUnits || 0,
+      count: r.count,
+      photoUrl: (r.photos || []).find((p) => p) || "",
+    }));
     res.json(donors);
   } catch (err) {
     res.status(500).json({ error: "Something went wrong." });

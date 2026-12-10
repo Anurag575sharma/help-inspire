@@ -3,15 +3,21 @@ import { useNavigate } from "react-router-dom";
 import api from "../api";
 import Loader from "../components/Loader";
 import { useToast } from "../components/Toast";
+import { useBrand, resolveBrand } from "../brand";
 
 export default function CampaignDetail({ id, onBack }) {
   const toast = useToast();
   const navigate = useNavigate();
+  const { brand, defaultBrand, setActiveBrand } = useBrand();
   const [campaign, setCampaign] = useState(null);
   const [donors, setDonors] = useState([]);
   const [donorName, setDonorName] = useState("");
   const [donorEmail, setDonorEmail] = useState("");
   const [amount, setAmount] = useState("");
+  const [qty, setQty] = useState("");
+  const [unitsToRecord, setUnitsToRecord] = useState(0);
+  const [photoUrl, setPhotoUrl] = useState("");
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [isAnonymous, setIsAnonymous] = useState(false);
@@ -41,15 +47,57 @@ export default function CampaignDetail({ id, onBack }) {
     return () => clearInterval(timer);
   }, [campaign]);
 
+  // Make the page (nav/footer/messages) render with this campaign's brand
+  useEffect(() => {
+    if (campaign && campaign !== "not_found") {
+      setActiveBrand(resolveBrand(defaultBrand, campaign.branding));
+    }
+    return () => setActiveBrand(null);
+  }, [campaign, defaultBrand, setActiveBrand]);
+
+  const handlePhotoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingPhoto(true);
+    try {
+      const fd = new FormData();
+      fd.append("image", file);
+      const { data } = await api.post("/upload", fd, { headers: { "Content-Type": "multipart/form-data" } });
+      setPhotoUrl(data.url);
+    } catch { toast.error("Photo upload failed."); }
+    finally { setUploadingPhoto(false); e.target.value = ""; }
+  };
+
   const handleDonate = async () => {
     if (!isAnonymous && !donorName.trim()) { setMessage("Please enter your name or check Anonymous."); return; }
-    const val = Number(amount);
-    if (!val || val < 1) { setMessage("Enter a valid amount (min ₹1)."); return; }
+
+    const isQty = campaign.goalType === "quantity";
+    const unitPrice = campaign.unitPrice || 0;
+    const unitName = campaign.unitLabel || "units";
+    let val, unitsVal;
+
+    if (isQty) {
+      if (qty && Number(qty) > 0) {
+        unitsVal = Number(qty);
+        val = unitsVal * unitPrice;
+      } else if (campaign.allowCustomAmount && Number(amount) > 0) {
+        val = Number(amount);
+        unitsVal = unitPrice > 0 ? val / unitPrice : 0;
+      } else {
+        setMessage(`Choose how many ${unitName}${campaign.allowCustomAmount ? " or enter an amount" : ""}.`); return;
+      }
+    } else {
+      val = Number(amount);
+      unitsVal = 0;
+      if (!val || val < 1) { setMessage("Enter a valid amount (min ₹1)."); return; }
+    }
 
     const finalName = isAnonymous ? "Anonymous" : donorName.trim();
 
     if (paymentMode === "upi") {
-      // Just show QR — record only when user confirms payment
+      // Record only when the user confirms payment in the QR modal
+      setAmount(String(val));
+      setUnitsToRecord(unitsVal);
       setShowQr(true);
       return;
     }
@@ -91,8 +139,15 @@ export default function CampaignDetail({ id, onBack }) {
     );
   }
 
-  const progress = Math.min((campaign.collectedAmount / campaign.targetAmount) * 100, 100);
-  const isCompleted = campaign.collectedAmount >= campaign.targetAmount;
+  const isQty = campaign.goalType === "quantity";
+  const unit = campaign.unitLabel || "units";
+  const unitPrice = campaign.unitPrice || 0;
+  const progress = isQty
+    ? Math.min(((campaign.collectedUnits || 0) / (campaign.targetUnits || 1)) * 100, 100)
+    : Math.min((campaign.collectedAmount / campaign.targetAmount) * 100, 100);
+  const isCompleted = isQty
+    ? (campaign.collectedUnits || 0) >= (campaign.targetUnits || 0)
+    : campaign.collectedAmount >= campaign.targetAmount;
 
   return (
     <>
@@ -160,15 +215,27 @@ export default function CampaignDetail({ id, onBack }) {
               <div className="flex justify-between items-end mb-3 gap-2">
                 <div className="min-w-0">
                   <p className="text-[10px] text-[#5D6D7E] uppercase tracking-[0.15em] font-semibold">Raised</p>
-                  <p className="text-xl sm:text-2xl font-serif font-bold text-[#D35400] truncate">₹{campaign.collectedAmount.toLocaleString("en-IN")}</p>
+                  {isQty ? (
+                    <p className="text-xl sm:text-2xl font-serif font-bold text-[#D35400] truncate">{Math.round(campaign.collectedUnits || 0).toLocaleString("en-IN")} <span className="text-sm">{unit}</span></p>
+                  ) : (
+                    <p className="text-xl sm:text-2xl font-serif font-bold text-[#D35400] truncate">₹{campaign.collectedAmount.toLocaleString("en-IN")}</p>
+                  )}
                 </div>
                 <div className="text-center min-w-0">
                   <p className="text-[10px] text-[#5D6D7E] uppercase tracking-[0.15em] font-semibold">Remaining</p>
-                  <p className="text-base sm:text-lg font-serif font-semibold text-[#7B241C] truncate">₹{Math.max(campaign.targetAmount - campaign.collectedAmount, 0).toLocaleString("en-IN")}</p>
+                  {isQty ? (
+                    <p className="text-base sm:text-lg font-serif font-semibold text-[#7B241C] truncate">{Math.max((campaign.targetUnits || 0) - Math.round(campaign.collectedUnits || 0), 0).toLocaleString("en-IN")} {unit}</p>
+                  ) : (
+                    <p className="text-base sm:text-lg font-serif font-semibold text-[#7B241C] truncate">₹{Math.max(campaign.targetAmount - campaign.collectedAmount, 0).toLocaleString("en-IN")}</p>
+                  )}
                 </div>
                 <div className="text-right min-w-0">
                   <p className="text-[10px] text-[#5D6D7E] uppercase tracking-[0.15em] font-semibold">Goal</p>
-                  <p className="text-base sm:text-lg font-serif font-semibold text-[#5D6D7E] truncate">₹{campaign.targetAmount.toLocaleString("en-IN")}</p>
+                  {isQty ? (
+                    <p className="text-base sm:text-lg font-serif font-semibold text-[#5D6D7E] truncate">{(campaign.targetUnits || 0).toLocaleString("en-IN")} {unit}</p>
+                  ) : (
+                    <p className="text-base sm:text-lg font-serif font-semibold text-[#5D6D7E] truncate">₹{campaign.targetAmount.toLocaleString("en-IN")}</p>
+                  )}
                 </div>
               </div>
               <div className="w-full bg-[#E8DCCF]/50 rounded-full h-3 overflow-hidden">
@@ -207,40 +274,88 @@ export default function CampaignDetail({ id, onBack }) {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {(() => {
-                    const t = campaign.targetAmount;
-                    if (t <= 10000) return [101, 501, 1001, 2501];
-                    if (t <= 50000) return [1001, 2501, 5001, 11001];
-                    if (t <= 200000) return [5001, 11001, 21001, 51001];
-                    if (t <= 400000) return [11001, 21001, 51001, 100001];
-                    return [25001, 51001, 100001, 251001];
-                  })().map((val) => (
-                    <button key={val} onClick={() => setAmount(String(val))}
-                      className={`py-2.5 text-xs sm:text-sm font-semibold rounded-xl border-2 transition-all duration-200 ${
-                        amount === String(val)
-                          ? "border-[#D35400] bg-[#D35400] text-white shadow-md scale-105"
-                          : "border-[#E8DCCF] text-[#D35400] hover:border-[#D35400] hover:bg-[#FDF2E9]"
-                      }`}>
-                      ₹{val.toLocaleString("en-IN")}
-                    </button>
-                  ))}
+                {isQty ? (
+                  <>
+                    <p className="text-sm text-[#5D6D7E] text-center">Each <span className="font-semibold text-[#17202A]">{unit}</span> = <span className="font-bold text-[#D35400]">₹{unitPrice.toLocaleString("en-IN")}</span></p>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {[1, 5, 11, 21].map((q) => (
+                        <button key={q} onClick={() => { setQty(String(q)); setAmount(""); }}
+                          className={`py-2.5 text-xs sm:text-sm font-semibold rounded-xl border-2 transition-all duration-200 ${
+                            qty === String(q)
+                              ? "border-[#D35400] bg-[#D35400] text-white shadow-md scale-105"
+                              : "border-[#E8DCCF] text-[#D35400] hover:border-[#D35400] hover:bg-[#FDF2E9]"
+                          }`}>
+                          {q} {unit}
+                          <span className="block text-[10px] font-normal opacity-80">₹{(q * unitPrice).toLocaleString("en-IN")}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-3">
+                      <input type="number" min="1" placeholder={`Number of ${unit}`} value={qty}
+                        onChange={(e) => { setQty(e.target.value); setAmount(""); }}
+                        className="flex-1 px-4 py-3.5 border border-[#E8DCCF] rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#D35400] placeholder-[#BDC3C7] text-lg font-semibold text-[#17202A] transition-all" />
+                      {campaign.allowCustomAmount && (
+                        <div className="relative flex-1">
+                          <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[#D35400] font-bold">₹</span>
+                          <input type="number" min="1" placeholder="Or custom amount" value={amount}
+                            onChange={(e) => { setAmount(e.target.value); setQty(""); }}
+                            className="w-full pl-10 pr-4 py-3.5 border border-[#E8DCCF] rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#D35400] placeholder-[#BDC3C7] text-lg font-semibold text-[#17202A] transition-all" />
+                        </div>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {(() => {
+                        const t = campaign.targetAmount;
+                        if (t <= 10000) return [101, 501, 1001, 2501];
+                        if (t <= 50000) return [1001, 2501, 5001, 11001];
+                        if (t <= 200000) return [5001, 11001, 21001, 51001];
+                        if (t <= 400000) return [11001, 21001, 51001, 100001];
+                        return [25001, 51001, 100001, 251001];
+                      })().map((val) => (
+                        <button key={val} onClick={() => setAmount(String(val))}
+                          className={`py-2.5 text-xs sm:text-sm font-semibold rounded-xl border-2 transition-all duration-200 ${
+                            amount === String(val)
+                              ? "border-[#D35400] bg-[#D35400] text-white shadow-md scale-105"
+                              : "border-[#E8DCCF] text-[#D35400] hover:border-[#D35400] hover:bg-[#FDF2E9]"
+                          }`}>
+                          ₹{val.toLocaleString("en-IN")}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="relative">
+                      <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[#D35400] font-bold">₹</span>
+                      <input type="number" min="1" placeholder="Custom amount" value={amount} onChange={(e) => setAmount(e.target.value)}
+                        className="w-full pl-10 pr-4 py-3.5 border border-[#E8DCCF] rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#D35400] placeholder-[#BDC3C7] text-lg font-semibold text-[#17202A] transition-all" />
+                    </div>
+                  </>
+                )}
+
+                {/* Optional donor photo */}
+                <div className="space-y-2">
+                  <label className="block text-sm text-[#5D6D7E]">Add your photo <span className="text-[#BDC3C7]">(optional, shown after approval)</span></label>
+                  {photoUrl ? (
+                    <div className="flex items-center gap-3">
+                      <img src={photoUrl} alt="Your photo" className="w-14 h-14 rounded-full object-cover border border-[#E8DCCF]" />
+                      <button onClick={() => setPhotoUrl("")} className="text-xs text-red-500 hover:underline">Remove</button>
+                    </div>
+                  ) : (
+                    <label className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl border text-sm font-medium cursor-pointer transition-all ${uploadingPhoto ? "bg-[#FDF2E9] text-[#BDC3C7] border-[#E8DCCF]" : "border-[#E8DCCF] text-[#D35400] hover:bg-[#FDF2E9]"}`}>
+                      {uploadingPhoto ? "Uploading..." : "📷 Upload photo"}
+                      <input type="file" accept="image/*" className="hidden" disabled={uploadingPhoto} onChange={handlePhotoUpload} />
+                    </label>
+                  )}
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-3">
-                  <div className="relative flex-1">
-                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[#D35400] font-bold">₹</span>
-                    <input type="number" min="1" placeholder="Custom amount" value={amount} onChange={(e) => setAmount(e.target.value)}
-                      className="w-full pl-10 pr-4 py-3.5 border border-[#E8DCCF] rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#D35400] placeholder-[#BDC3C7] text-lg font-semibold text-[#17202A] transition-all" />
-                  </div>
-                  <button onClick={handleDonate} disabled={loading}
-                    className="w-full sm:w-auto px-7 py-3.5 text-white font-bold rounded-xl disabled:opacity-50 transition-all glow-btn text-lg"
-                    style={{ background: "linear-gradient(135deg, #D35400, #E67E22)" }}>
-                    {loading ? <div className="w-6 h-6 border-2 border-white/30 border-t-white rounded-full animate-spin mx-auto" /> : "Help Now"}
-                  </button>
-                </div>
+                <button onClick={handleDonate} disabled={loading || uploadingPhoto}
+                  className="w-full px-7 py-3.5 text-white font-bold rounded-xl disabled:opacity-50 transition-all glow-btn text-lg"
+                  style={{ background: "linear-gradient(135deg, #D35400, #E67E22)" }}>
+                  {loading ? <div className="w-6 h-6 border-2 border-white/30 border-t-white rounded-full animate-spin mx-auto" /> : "Help Now"}
+                </button>
 
-                <p className="text-center text-xs text-[#BDC3C7] flex items-center justify-center gap-2">🔒 Secured by Cashfree · 100% Safe</p>
+                <p className="text-center text-xs text-[#BDC3C7] flex items-center justify-center gap-2">🔒 100% Safe &amp; Secure Donation</p>
               </div>
             )}
 
@@ -292,17 +407,25 @@ export default function CampaignDetail({ id, onBack }) {
         {donors.length > 0 && (
           <div className="bg-white rounded-3xl shadow-xl p-6 border border-[#E8DCCF]">
             <h2 className="font-serif font-bold text-[#17202A] mb-4 flex items-center gap-2 text-lg tracking-wide">🏆 Top Donors</h2>
-            <div className="flex flex-wrap gap-2">
-              {donors.slice(0, 5).map((d, i) => (
-                <span key={d.donorName} className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium ${
-                  i === 0 ? "bg-yellow-50 text-yellow-800 border border-yellow-200"
-                  : i === 1 ? "bg-gray-50 text-gray-700 border border-gray-200"
-                  : i === 2 ? "bg-orange-50 text-orange-700 border border-orange-200"
-                  : "bg-[#FDF2E9] text-[#D35400] border border-[#E8DCCF]"
-                }`}>
-                  {i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : "⭐"} {d.donorName}
-                </span>
-              ))}
+            <div className="grid grid-cols-3 sm:grid-cols-4 gap-4">
+              {donors.map((d, i) => {
+                const medal = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : null;
+                return (
+                  <div key={d.donorName} className="flex flex-col items-center text-center gap-1.5">
+                    <div className="relative">
+                      {d.photoUrl ? (
+                        <img src={d.photoUrl} alt={d.donorName} className="w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover border-2 border-[#E8DCCF] shadow-sm" />
+                      ) : (
+                        <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-[#FDF2E9] border-2 border-[#E8DCCF] flex items-center justify-center text-2xl font-serif font-bold text-[#D35400]">
+                          {d.donorName?.charAt(0)?.toUpperCase() || "🙏"}
+                        </div>
+                      )}
+                      {medal && <span className="absolute -top-1 -right-1 text-lg drop-shadow">{medal}</span>}
+                    </div>
+                    <span className="text-xs font-medium text-[#17202A] leading-tight line-clamp-2">{d.donorName}</span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
@@ -314,7 +437,7 @@ export default function CampaignDetail({ id, onBack }) {
           <div className="bg-white rounded-2xl max-w-sm w-full p-4 sm:p-6 space-y-3 animate-fade-up my-4 sm:my-8" onClick={(e) => e.stopPropagation()}>
             <div className="text-center">
               <h3 className="text-base sm:text-lg font-serif font-bold text-[#7B241C]">Pay via UPI</h3>
-              <p className="text-[#5D6D7E] text-xs sm:text-sm mt-1">Scan QR or use UPI ID to pay <span className="font-bold text-[#D35400]">₹{Number(amount).toLocaleString("en-IN")}</span></p>
+              <p className="text-[#5D6D7E] text-xs sm:text-sm mt-1">Scan QR or use UPI ID to pay <span className="font-bold text-[#D35400]">₹{Number(amount).toLocaleString("en-IN")}</span>{isQty && unitsToRecord ? <span> for {Math.round(unitsToRecord).toLocaleString("en-IN")} {unit}</span> : null}</p>
             </div>
 
             {upiDetails.qrImage && (
@@ -337,7 +460,7 @@ export default function CampaignDetail({ id, onBack }) {
               <p className="text-xs text-[#5D6D7E] mt-1">After payment, send screenshot on WhatsApp for confirmation</p>
             </div>
 
-            <a href={`https://wa.me/${upiDetails.whatsappNo || "917692932955"}?text=${encodeURIComponent(`🙏 Hare Krishna!\n\nI just donated ₹${Number(amount).toLocaleString("en-IN")} for "${campaign?.title}" at ISKCON Ujjain.\n\nName: ${isAnonymous ? "Anonymous" : donorName}\n\nAttaching payment screenshot.`)}`}
+            <a href={`https://wa.me/${upiDetails.whatsappNo || "917692932955"}?text=${encodeURIComponent(`🙏 Hare Krishna!\n\nI just donated ₹${Number(amount).toLocaleString("en-IN")} for "${campaign?.title}" at ${brand.name}.\n\nName: ${isAnonymous ? "Anonymous" : donorName}\n\nAttaching payment screenshot.`)}`}
               target="_blank" rel="noopener noreferrer"
               className="w-full py-2.5 bg-green-500 hover:bg-green-600 text-white font-semibold rounded-xl flex items-center justify-center gap-2 transition-all">
               💬 Send Screenshot on WhatsApp
@@ -347,7 +470,8 @@ export default function CampaignDetail({ id, onBack }) {
               try {
                 const finalName = isAnonymous ? "Anonymous" : donorName.trim();
                 await api.post("/record-upi-donation", {
-                  campaignId: id, donorName: finalName, donorEmail: donorEmail.trim(), amount: Number(amount),
+                  campaignId: id, donorName: finalName, donorEmail: donorEmail.trim(),
+                  amount: Number(amount), units: unitsToRecord, photoUrl,
                 });
                 setShowQr(false);
                 navigate(`/thank-you?campaign_id=${id}`);

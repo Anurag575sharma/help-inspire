@@ -10,6 +10,13 @@ function timeAgo(date) {
   return `${Math.floor(seconds / 86400)}d ago`;
 }
 
+// A quantity campaign is active until its unit target is met; an amount campaign until its rupee target is met.
+function isActive(c) {
+  return c.goalType === "quantity"
+    ? (c.collectedUnits || 0) < (c.targetUnits || 0)
+    : c.collectedAmount < c.targetAmount;
+}
+
 export default function Home({ onSelect }) {
   const [campaigns, setCampaigns] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -21,13 +28,13 @@ export default function Home({ onSelect }) {
       const camps = campRes.data;
       setCampaigns(camps);
       setRecentDonations(recentRes.data);
-      const active = camps.filter((c) => c.collectedAmount < c.targetAmount);
+      const active = camps.filter(isActive);
       api.get(`/stats${active.length > 0 ? "?active=true" : ""}`).then(({ data }) => setStats(data));
       setLoading(false);
     }).catch(() => setLoading(false));
   }, []);
 
-  const activeCampaigns = campaigns.filter((c) => c.collectedAmount < c.targetAmount);
+  const activeCampaigns = campaigns.filter(isActive);
   if (loading) return <Loader message="Loading campaigns..." />;
 
   return (
@@ -101,7 +108,11 @@ export default function Home({ onSelect }) {
       ) : (
         <div className="grid gap-7 sm:grid-cols-2 lg:grid-cols-3">
           {activeCampaigns.map((c) => {
-            const progress = Math.min((c.collectedAmount / c.targetAmount) * 100, 100);
+            const isQty = c.goalType === "quantity";
+            const unit = c.unitLabel || "units";
+            const progress = isQty
+              ? Math.min(((c.collectedUnits || 0) / (c.targetUnits || 1)) * 100, 100)
+              : Math.min((c.collectedAmount / c.targetAmount) * 100, 100);
             return (
               <button key={c._id} onClick={() => onSelect(c._id)}
                 className="bg-white rounded-2xl shadow-sm hover:shadow-xl transition-all duration-500 text-left overflow-hidden group border border-[#E8DCCF] hover:-translate-y-1">
@@ -111,7 +122,7 @@ export default function Home({ onSelect }) {
                   <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-black/10 to-transparent" />
                   <div className="absolute bottom-3 left-3 right-3 flex justify-between items-end">
                     <span className="text-white text-xs font-bold px-3 py-1 rounded-full shadow-lg" style={{ background: "#D35400" }}>{progress.toFixed(0)}% funded</span>
-                    <span className="bg-white/25 backdrop-blur-md text-white text-xs px-2.5 py-1 rounded-full font-medium">₹{c.targetAmount.toLocaleString("en-IN")}</span>
+                    <span className="bg-white/25 backdrop-blur-md text-white text-xs px-2.5 py-1 rounded-full font-medium">{isQty ? `${(c.targetUnits || 0).toLocaleString("en-IN")} ${unit}` : `₹${c.targetAmount.toLocaleString("en-IN")}`}</span>
                   </div>
                 </div>
                 <div className="p-5 space-y-3">
@@ -121,8 +132,17 @@ export default function Home({ onSelect }) {
                       <div className="h-2.5 rounded-full transition-all duration-1000" style={{ width: `${progress}%`, background: "linear-gradient(90deg, #D35400, #E67E22)" }} />
                     </div>
                     <div className="flex justify-between text-sm">
-                      <span className="font-bold text-[#D35400]">₹{c.collectedAmount.toLocaleString("en-IN")} raised</span>
-                      <span className="text-[#7B241C] font-medium">₹{Math.max(c.targetAmount - c.collectedAmount, 0).toLocaleString("en-IN")} left</span>
+                      {isQty ? (
+                        <>
+                          <span className="font-bold text-[#D35400]">{Math.round(c.collectedUnits || 0).toLocaleString("en-IN")} {unit}</span>
+                          <span className="text-[#7B241C] font-medium">{Math.max((c.targetUnits || 0) - Math.round(c.collectedUnits || 0), 0).toLocaleString("en-IN")} left</span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="font-bold text-[#D35400]">₹{c.collectedAmount.toLocaleString("en-IN")} raised</span>
+                          <span className="text-[#7B241C] font-medium">₹{Math.max(c.targetAmount - c.collectedAmount, 0).toLocaleString("en-IN")} left</span>
+                        </>
+                      )}
                     </div>
                   </div>
                   <div className="pt-2 border-t border-[#E8DCCF]">

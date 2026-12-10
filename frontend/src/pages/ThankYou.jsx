@@ -1,15 +1,24 @@
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useState, useEffect } from "react";
 import api from "../api";
+import { useBrand, resolveBrand } from "../brand";
 
 export default function ThankYou() {
   const navigate = useNavigate();
+  const { brand, defaultBrand, setActiveBrand } = useBrand();
   const [searchParams] = useSearchParams();
   const orderId = searchParams.get("order_id");
   const campaignId = searchParams.get("campaign_id");
   const [status, setStatus] = useState("verifying");
   const [emailSent, setEmailSent] = useState(false);
   const [form80gUrl, setForm80gUrl] = useState("");
+
+  // Render the thank-you page with the campaign's brand
+  useEffect(() => {
+    if (!campaignId) return;
+    api.get(`/campaign/${campaignId}`).then(({ data }) => setActiveBrand(resolveBrand(defaultBrand, data.branding))).catch(() => {});
+    return () => setActiveBrand(null);
+  }, [campaignId, defaultBrand, setActiveBrand]);
 
   useEffect(() => {
     api.get("/settings/payment-mode").then(({ data }) => setForm80gUrl(data.form80gUrl || "")).catch(() => {});
@@ -60,7 +69,7 @@ export default function ThankYou() {
     <div className="max-w-md mx-auto text-center py-16 animate-fade-up">
       <div className="text-7xl mb-4 animate-float">🙏</div>
       <h1 className="text-3xl font-serif font-bold text-[#7B241C] mb-3">Hare Krishna!</h1>
-      <p className="text-xl text-[#D35400] font-semibold mb-2">Thank you for your generous contribution</p>
+      <p className="text-xl text-[#D35400] font-semibold mb-2">Thank you for your generous contribution to {brand.name}</p>
       <p className="text-[#5D6D7E] mb-2">
         Your contribution makes a real difference. May Lord Krishna bless you abundantly.
       </p>

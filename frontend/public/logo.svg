@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
+  <defs>
+    <linearGradient id="bowl" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E67E22"/>
+      <stop offset="1" stop-color="#B9450B"/>
+    </linearGradient>
+    <linearGradient id="flame" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F6C453"/>
+      <stop offset="1" stop-color="#E67E22"/>
+    </linearGradient>
+  </defs>
+  <circle cx="60" cy="60" r="58" fill="#FDF2E9"/>
+  <circle cx="60" cy="54" r="24" fill="#F6C453" opacity="0.25"/>
+  <path d="M60 28 C65 42 73 48 73 59 C73 68 67 73 60 73 C53 73 47 68 47 59 C47 48 55 42 60 28 Z" fill="url(#flame)"/>
+  <path d="M60 41 C63 50 66 53 66 59 C66 65 63 68 60 68 C57 68 54 65 54 59 C54 53 57 50 60 41 Z" fill="#FFF3D6"/>
+  <path d="M26 72 C38 90 82 90 94 72 C80 80 40 80 26 72 Z" fill="url(#bowl)"/>
+  <path d="M26 72 C40 78 80 78 94 72" fill="none" stroke="#FDF2E9" stroke-width="1.5" opacity="0.6"/>
+</svg>

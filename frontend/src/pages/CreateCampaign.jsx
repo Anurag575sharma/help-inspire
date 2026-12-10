@@ -4,7 +4,13 @@ import { useToast } from "../components/Toast";
 
 export default function CreateCampaign() {
   const toast = useToast();
-  const [form, setForm] = useState({ title: "", description: "", image: "", images: [], targetAmount: "", shareMessage: "" });
+  const emptyBranding = { name: "", logo: "", email: "", phone: "", address: "" };
+  const emptyForm = {
+    title: "", description: "", image: "", images: [], targetAmount: "", shareMessage: "",
+    goalType: "amount", unitLabel: "", unitPrice: "", targetUnits: "", allowCustomAmount: true,
+    branding: { ...emptyBranding },
+  };
+  const [form, setForm] = useState({ ...emptyForm });
   const [imageUrl, setImageUrl] = useState("");
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -33,11 +39,13 @@ export default function CreateCampaign() {
   const [confirmDeleteUpi, setConfirmDeleteUpi] = useState(false);
   const [confirmDelete80g, setConfirmDelete80g] = useState(false);
   const [editingUpi, setEditingUpi] = useState(false);
-  const [manualDonation, setManualDonation] = useState({ campaignId: "", donorName: "", donorEmail: "", amount: "", transactionId: "" });
+  const [manualDonation, setManualDonation] = useState({ campaignId: "", donorName: "", donorEmail: "", amount: "", units: "", transactionId: "" });
   const [pendingDonations, setPendingDonations] = useState([]);
   const [tierPerks, setTierPerks] = useState({ platinum: [], gold: [], silver: [], bronze: [] });
   const [editingTierPerks, setEditingTierPerks] = useState(false);
   const [perkInput, setPerkInput] = useState({ platinum: "", gold: "", silver: "", bronze: "" });
+  const [brandDefault, setBrandDefault] = useState({ ...emptyBranding });
+  const [editingBrand, setEditingBrand] = useState(false);
 
   const update = (key, val) => setForm((f) => ({ ...f, [key]: val }));
   const headers = { "x-admin-password": adminPw };
@@ -104,8 +112,8 @@ export default function CreateCampaign() {
     const { campaignId, donorName, amount } = manualDonation;
     if (!campaignId || !donorName || !amount) { toast.error("Campaign, name, and amount are required."); return; }
     try {
-      await api.post("/admin/manual-donation", manualDonation, { headers });
-      setManualDonation({ campaignId: "", donorName: "", donorEmail: "", amount: "", transactionId: "" });
+      await api.post("/admin/manual-donation", { ...manualDonation, units: Number(manualDonation.units) || 0 }, { headers });
+      setManualDonation({ campaignId: "", donorName: "", donorEmail: "", amount: "", units: "", transactionId: "" });
       fetchCampaigns();
       toast.success("Donation recorded!");
     } catch (err) { toast.error(err.response?.data?.error || "Failed."); }
@@ -129,6 +137,60 @@ export default function CreateCampaign() {
       fetchPendingDonations();
       toast.success("Donation rejected.");
     } catch { toast.error("Failed to reject."); }
+  };
+
+  const fetchBrandDefault = () => {
+    api.get("/settings/brand-default").then(({ data }) => setBrandDefault({ ...emptyBranding, ...data })).catch(() => {});
+  };
+
+  const saveBrandDefault = async () => {
+    try {
+      await api.post("/admin/settings/brand-default", { brand: brandDefault }, { headers });
+      setEditingBrand(false);
+      toast.success("Default brand updated.");
+    } catch { toast.error("Failed to save brand."); }
+  };
+
+  const refreshDonors = async (campaignId) => {
+    try {
+      const { data } = await api.get(`/admin/donors/${campaignId}`, { headers });
+      setViewDonorsList(data.donors);
+    } catch { /* ignore */ }
+  };
+
+  // Admin uploads/replaces a photo for a specific donation (Cloudinary + attach)
+  const uploadDonationPhoto = async (donationId, file, campaignId) => {
+    if (!file) return;
+    try {
+      const fd = new FormData();
+      fd.append("image", file);
+      const { data } = await api.post("/admin/upload", fd, { headers: { ...headers, "Content-Type": "multipart/form-data" } });
+      await api.patch(`/admin/donation/${donationId}/photo`, { photoUrl: data.url }, { headers });
+      toast.success("Photo updated.");
+      if (campaignId) refreshDonors(campaignId);
+      fetchPendingDonations();
+    } catch { toast.error("Photo update failed."); }
+  };
+
+  const removeDonationPhoto = async (donationId, campaignId) => {
+    try {
+      await api.patch(`/admin/donation/${donationId}/photo`, { photoUrl: "" }, { headers });
+      toast.success("Photo removed.");
+      if (campaignId) refreshDonors(campaignId);
+      fetchPendingDonations();
+    } catch { toast.error("Failed to remove photo."); }
+  };
+
+  // Upload a brand logo image file to Cloudinary, then hand the resulting URL to `apply`
+  const uploadLogo = async (file, apply) => {
+    if (!file) return;
+    try {
+      const fd = new FormData();
+      fd.append("image", file);
+      const { data } = await api.post("/admin/upload", fd, { headers: { ...headers, "Content-Type": "multipart/form-data" } });
+      apply(data.url);
+      toast.success("Logo uploaded.");
+    } catch { toast.error("Logo upload failed."); }
   };
 
   const fetchTierPerks = () => {
@@ -164,6 +226,7 @@ export default function CreateCampaign() {
         setAuthError("");
         fetchAnalytics();
         fetchSettings();
+        fetchBrandDefault();
       });
     } catch { setAuthError("Wrong admin password."); }
   };
@@ -200,13 +263,19 @@ export default function CreateCampaign() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!form.title || !form.description || !form.image || !form.targetAmount) {
-      setError("All fields are required."); return;
-    }
+    if (!form.title || !form.description || !form.image) { setError("Title, description and image are required."); return; }
+    if (form.goalType === "quantity") {
+      if (!form.unitLabel || !form.unitPrice || !form.targetUnits) { setError("Unit label, price per unit and target count are required."); return; }
+    } else if (!form.targetAmount) { setError("Target amount is required."); return; }
     setLoading(true); setError("");
     try {
-      await api.post("/campaign", { ...form, adminPassword: adminPw, targetAmount: Number(form.targetAmount) });
-      setForm({ title: "", description: "", image: "", images: [], targetAmount: "", shareMessage: "" });
+      await api.post("/campaign", {
+        ...form, adminPassword: adminPw,
+        targetAmount: Number(form.targetAmount) || 0,
+        unitPrice: Number(form.unitPrice) || 0,
+        targetUnits: Number(form.targetUnits) || 0,
+      });
+      setForm({ ...emptyForm, branding: { ...emptyBranding } });
       setImageUrl("");
       fetchCampaigns();
       toast.success("Campaign created successfully!");
@@ -226,12 +295,27 @@ export default function CreateCampaign() {
 
   const startEdit = (c) => {
     setEditingId(c._id);
-    setEditForm({ title: c.title, description: c.description, image: c.image, targetAmount: String(c.targetAmount) });
+    setEditForm({
+      title: c.title, description: c.description, image: c.image,
+      targetAmount: String(c.targetAmount || ""),
+      goalType: c.goalType || "amount",
+      unitLabel: c.unitLabel || "", unitPrice: String(c.unitPrice || ""), targetUnits: String(c.targetUnits || ""),
+      allowCustomAmount: c.allowCustomAmount !== false,
+      branding: {
+        name: c.branding?.name || "", logo: c.branding?.logo || "", email: c.branding?.email || "",
+        phone: c.branding?.phone || "", address: c.branding?.address || "",
+      },
+    });
   };
 
   const saveEdit = async () => {
     try {
-      await api.put(`/campaign/${editingId}`, { ...editForm, adminPassword: adminPw, targetAmount: Number(editForm.targetAmount) });
+      await api.put(`/campaign/${editingId}`, {
+        ...editForm, adminPassword: adminPw,
+        targetAmount: Number(editForm.targetAmount) || 0,
+        unitPrice: Number(editForm.unitPrice) || 0,
+        targetUnits: Number(editForm.targetUnits) || 0,
+      });
       setEditingId(null);
       fetchCampaigns();
       toast.success("Campaign updated.");
@@ -259,7 +343,7 @@ export default function CreateCampaign() {
   const deleteDonation = async (donationId) => {
     try {
       await api.delete(`/admin/donation/${donationId}`, { headers });
-      loadDonors(viewDonorsId);
+      refreshDonors(viewDonorsId);
       fetchCampaigns();
       toast.success("Donation deleted.");
     } catch { toast.error("Failed to delete."); }
@@ -270,8 +354,8 @@ export default function CreateCampaign() {
       const { data } = await api.get(`/admin/donors/${campaignId}`, { headers });
       const { campaign, donors } = data;
       if (!donors.length) { toast.info("No donors for this campaign."); return; }
-      const csvHeaders = ["S.No", "Donor Name", "Email", "Amount (₹)", "Payment ID", "Order ID", "Date"];
-      const rows = donors.map((d, i) => [i + 1, d.donorName, d.donorEmail || "", d.amount, d.paymentId || "", d.orderId, new Date(d.createdAt).toLocaleDateString("en-IN")]);
+      const csvHeaders = ["S.No", "Donor Name", "Email", "Amount (₹)", "Units", "Photo", "Payment ID", "Order ID", "Date"];
+      const rows = donors.map((d, i) => [i + 1, d.donorName, d.donorEmail || "", d.amount, d.units || 0, d.photoUrl || "", d.paymentId || "", d.orderId, new Date(d.createdAt).toLocaleDateString("en-IN")]);
       const csv = [csvHeaders, ...rows].map((r) => r.map((c) => `"${c}"`).join(",")).join("\n");
       const blob = new Blob([csv], { type: "text/csv" });
       const url = URL.createObjectURL(blob);
@@ -279,6 +363,19 @@ export default function CreateCampaign() {
       URL.revokeObjectURL(url);
     } catch { toast.error("Download failed."); }
   };
+
+  // Distinct brands already used across campaigns (+ the saved default), for the reuse dropdown
+  const brandOptions = (() => {
+    const map = new Map();
+    if (brandDefault?.name) map.set(brandDefault.name, { ...emptyBranding, ...brandDefault });
+    campaigns.forEach((c) => {
+      const b = c.branding;
+      if (b && b.name && !map.has(b.name)) {
+        map.set(b.name, { name: b.name, logo: b.logo || "", email: b.email || "", phone: b.phone || "", address: b.address || "" });
+      }
+    });
+    return Array.from(map.values());
+  })();
 
   if (!authed) {
     return (
@@ -305,7 +402,7 @@ export default function CreateCampaign() {
       {/* Tabs */}
       <div className="flex gap-2 flex-wrap">
         {["campaigns", "settings", "tiers", "analytics"].map((t) => (
-          <button key={t} onClick={() => { setTab(t); if (t === "analytics" || t === "tiers") fetchAnalytics(); if (t === "tiers") fetchTierPerks(); if (t === "settings") { fetchSettings(); fetchPendingDonations(); } }}
+          <button key={t} onClick={() => { setTab(t); if (t === "analytics" || t === "tiers") fetchAnalytics(); if (t === "tiers") fetchTierPerks(); if (t === "settings") { fetchSettings(); fetchPendingDonations(); fetchBrandDefault(); } }}
             className={`px-5 py-2 rounded-full text-sm font-semibold transition-all ${
               tab === t ? "bg-amber-700 text-white shadow-md" : "bg-white text-amber-700 border border-amber-200 hover:bg-amber-50"
             }`}>
@@ -370,10 +467,90 @@ export default function CreateCampaign() {
                 )}
               </div>
               <div>
-                <label className="block text-sm font-medium text-amber-800 mb-1">Target Amount (₹)</label>
-                <input type="number" min="1" value={form.targetAmount} onChange={(e) => update("targetAmount", e.target.value)} placeholder="e.g. 500000"
-                  className="w-full px-3 py-2 border border-amber-200 rounded-lg bg-amber-50/50 focus:outline-none focus:ring-2 focus:ring-amber-400 placeholder-amber-300" />
+                <label className="block text-sm font-medium text-amber-800 mb-1">Goal Type</label>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => update("goalType", "amount")}
+                    className={`flex-1 py-2 rounded-lg text-sm font-semibold border transition-all ${form.goalType === "amount" ? "bg-amber-700 text-white border-amber-700" : "bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100"}`}>
+                    ₹ Amount
+                  </button>
+                  <button type="button" onClick={() => update("goalType", "quantity")}
+                    className={`flex-1 py-2 rounded-lg text-sm font-semibold border transition-all ${form.goalType === "quantity" ? "bg-amber-700 text-white border-amber-700" : "bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100"}`}>
+                    # Quantity (e.g. Gita)
+                  </button>
+                </div>
               </div>
+
+              {form.goalType === "quantity" ? (
+                <div className="space-y-3 p-3 rounded-lg bg-amber-50/50 border border-amber-100">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-sm font-medium text-amber-800 mb-1">Unit Label</label>
+                      <input type="text" value={form.unitLabel} onChange={(e) => update("unitLabel", e.target.value)} placeholder="e.g. Gita"
+                        className="w-full px-3 py-2 border border-amber-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-amber-400 placeholder-amber-300" />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-amber-800 mb-1">Price / Unit (₹)</label>
+                      <input type="number" min="1" value={form.unitPrice} onChange={(e) => update("unitPrice", e.target.value)} placeholder="e.g. 250"
+                        className="w-full px-3 py-2 border border-amber-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-amber-400 placeholder-amber-300" />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-amber-800 mb-1">Target Count</label>
+                      <input type="number" min="1" value={form.targetUnits} onChange={(e) => update("targetUnits", e.target.value)} placeholder="e.g. 1000"
+                        className="w-full px-3 py-2 border border-amber-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-amber-400 placeholder-amber-300" />
+                    </div>
+                  </div>
+                  {form.unitPrice && form.targetUnits && (
+                    <p className="text-xs text-amber-600">Equivalent target: ₹{(Number(form.unitPrice) * Number(form.targetUnits)).toLocaleString("en-IN")}</p>
+                  )}
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked={form.allowCustomAmount} onChange={(e) => update("allowCustomAmount", e.target.checked)}
+                      className="w-4 h-4 rounded border-amber-300 text-amber-600 focus:ring-amber-400" />
+                    <span className="text-sm text-amber-800">Allow donors to also pay a custom amount</span>
+                  </label>
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-sm font-medium text-amber-800 mb-1">Target Amount (₹)</label>
+                  <input type="number" min="1" value={form.targetAmount} onChange={(e) => update("targetAmount", e.target.value)} placeholder="e.g. 500000"
+                    className="w-full px-3 py-2 border border-amber-200 rounded-lg bg-amber-50/50 focus:outline-none focus:ring-2 focus:ring-amber-400 placeholder-amber-300" />
+                </div>
+              )}
+
+              <details className="rounded-lg border border-amber-100 bg-amber-50/30 p-3">
+                <summary className="text-sm font-medium text-amber-800 cursor-pointer">🏷️ Branding for this campaign <span className="text-amber-400 font-normal">(optional — blank uses the default)</span></summary>
+                <div className="mt-3 space-y-2">
+                  {brandOptions.length > 0 && (
+                    <div>
+                      <label className="block text-xs text-amber-600 mb-1">Use an existing brand</label>
+                      <select
+                        value={brandOptions.some((b) => b.name === form.branding.name) ? form.branding.name : ""}
+                        onChange={(e) => { const b = brandOptions.find((x) => x.name === e.target.value); setForm((f) => ({ ...f, branding: b ? { ...b } : { ...emptyBranding } })); }}
+                        className="w-full px-3 py-2 border border-amber-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-amber-400 text-sm">
+                        <option value="">— Custom / new brand —</option>
+                        {brandOptions.map((b) => <option key={b.name} value={b.name}>{b.name}</option>)}
+                      </select>
+                    </div>
+                  )}
+                  {["name", "logo", "email", "phone", "address"].map((k) => (
+                    <div key={k}>
+                      <input type="text" value={form.branding[k]}
+                        onChange={(e) => setForm((f) => ({ ...f, branding: { ...f.branding, [k]: e.target.value } }))}
+                        placeholder={k === "name" ? "Brand name (e.g. INSPIRE Help)" : k === "logo" ? "Logo image URL (or upload below)" : k === "email" ? "Contact / receipt email" : k === "phone" ? "Phone" : "Address"}
+                        className="w-full px-3 py-2 border border-amber-200 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-amber-400 placeholder-amber-300 text-sm" />
+                      {k === "logo" && (
+                        <div className="flex items-center gap-2 mt-1">
+                          <label className="text-xs text-[#D35400] font-medium cursor-pointer hover:underline">
+                            📷 Upload logo
+                            <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadLogo(e.target.files?.[0], (url) => setForm((f) => ({ ...f, branding: { ...f.branding, logo: url } })))} />
+                          </label>
+                          {form.branding.logo && <img src={form.branding.logo} alt="logo" className="h-8 w-8 object-contain rounded border border-amber-200" />}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </details>
+
               <div>
                 <label className="block text-sm font-medium text-amber-800 mb-1">WhatsApp Share Message <span className="text-amber-400 font-normal">(optional)</span></label>
                 <textarea rows={3} value={form.shareMessage} onChange={(e) => update("shareMessage", e.target.value)}
@@ -419,6 +596,7 @@ export default function CreateCampaign() {
                       </div>
                     </div>
                     <div className="flex gap-2 mt-3 ml-20 flex-wrap">
+                      <button onClick={() => loadDonors(c._id)} className="px-3 py-1.5 text-xs font-medium rounded-lg border border-teal-300 text-teal-700 hover:bg-teal-50 transition">{viewDonorsId === c._id ? "▲ Hide Donors" : "👥 View Donors"}</button>
                       <button onClick={() => downloadDonors(c._id)} className="px-3 py-1.5 text-xs font-medium rounded-lg border border-blue-300 text-blue-700 hover:bg-blue-50 transition">📥 Donors CSV</button>
                       <button onClick={() => startEdit(c)} className="px-3 py-1.5 text-xs font-medium rounded-lg border border-indigo-300 text-indigo-700 hover:bg-indigo-50 transition">✏️ Edit</button>
                       <button onClick={() => toggleHide(c._id)} className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition ${c.hidden ? "border-green-300 text-green-700 hover:bg-green-50" : "border-amber-300 text-amber-700 hover:bg-amber-50"}`}>
@@ -435,6 +613,34 @@ export default function CreateCampaign() {
                       )}
                     </div>
 
+                    {/* Donor list with photo management */}
+                    {viewDonorsId === c._id && (
+                      <div className="mt-3 sm:ml-20 p-3 bg-teal-50 rounded-xl border border-teal-200 space-y-2">
+                        {!viewDonorsList.length && <p className="text-teal-600 text-sm text-center py-2">No donors yet.</p>}
+                        {viewDonorsList.map((d) => (
+                          <div key={d._id} className="flex items-center gap-3 bg-white rounded-lg p-2 border border-teal-100">
+                            {d.photoUrl ? (
+                              <img src={d.photoUrl} alt={d.donorName} className="w-10 h-10 rounded-full object-cover flex-shrink-0" />
+                            ) : (
+                              <div className="w-10 h-10 rounded-full bg-teal-100 flex items-center justify-center text-teal-500 text-lg flex-shrink-0">👤</div>
+                            )}
+                            <div className="flex-1 min-w-0">
+                              <p className="text-sm font-medium text-gray-800 truncate">{d.donorName}</p>
+                              <p className="text-xs text-gray-500">₹{d.amount.toLocaleString("en-IN")}{d.units ? ` · ${Math.round(d.units).toLocaleString("en-IN")} units` : ""}</p>
+                            </div>
+                            <div className="flex gap-2 items-center flex-shrink-0 flex-wrap justify-end">
+                              <label className="text-xs text-teal-700 font-medium cursor-pointer hover:underline">
+                                {d.photoUrl ? "Replace" : "📷 Add photo"}
+                                <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadDonationPhoto(d._id, e.target.files?.[0], c._id)} />
+                              </label>
+                              {d.photoUrl && <button onClick={() => removeDonationPhoto(d._id, c._id)} className="text-xs text-red-500 hover:underline">Remove</button>}
+                              <button onClick={() => deleteDonation(d._id)} className="text-xs text-red-500 hover:underline">Delete</button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
                     {/* Inline Edit Form */}
                     {editingId === c._id && (
                       <div className="mt-3 ml-20 p-4 bg-indigo-50 rounded-xl border border-indigo-200 space-y-2">
@@ -444,8 +650,52 @@ export default function CreateCampaign() {
                           placeholder="Description" className="w-full px-3 py-2 text-sm border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400" />
                         <input type="url" value={editForm.image} onChange={(e) => setEditForm({ ...editForm, image: e.target.value })}
                           placeholder="Image URL" className="w-full px-3 py-2 text-sm border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400" />
-                        <input type="number" min="1" value={editForm.targetAmount} onChange={(e) => setEditForm({ ...editForm, targetAmount: e.target.value })}
-                          placeholder="Target Amount" className="w-full px-3 py-2 text-sm border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+                        <div className="flex gap-2">
+                          <button type="button" onClick={() => setEditForm({ ...editForm, goalType: "amount" })}
+                            className={`flex-1 py-1.5 rounded-lg text-xs font-semibold border ${editForm.goalType === "amount" ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-indigo-600 border-indigo-200"}`}>₹ Amount</button>
+                          <button type="button" onClick={() => setEditForm({ ...editForm, goalType: "quantity" })}
+                            className={`flex-1 py-1.5 rounded-lg text-xs font-semibold border ${editForm.goalType === "quantity" ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-indigo-600 border-indigo-200"}`}># Quantity</button>
+                        </div>
+                        {editForm.goalType === "quantity" ? (
+                          <div className="grid grid-cols-3 gap-2">
+                            <input type="text" value={editForm.unitLabel} onChange={(e) => setEditForm({ ...editForm, unitLabel: e.target.value })}
+                              placeholder="Unit" className="px-2 py-2 text-sm border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+                            <input type="number" min="1" value={editForm.unitPrice} onChange={(e) => setEditForm({ ...editForm, unitPrice: e.target.value })}
+                              placeholder="₹/unit" className="px-2 py-2 text-sm border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+                            <input type="number" min="1" value={editForm.targetUnits} onChange={(e) => setEditForm({ ...editForm, targetUnits: e.target.value })}
+                              placeholder="Target #" className="px-2 py-2 text-sm border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+                          </div>
+                        ) : (
+                          <input type="number" min="1" value={editForm.targetAmount} onChange={(e) => setEditForm({ ...editForm, targetAmount: e.target.value })}
+                            placeholder="Target Amount" className="w-full px-3 py-2 text-sm border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+                        )}
+                        <p className="text-[11px] font-medium text-indigo-500">Branding override (blank = default)</p>
+                        {brandOptions.length > 0 && (
+                          <select
+                            value={brandOptions.some((b) => b.name === editForm.branding?.name) ? editForm.branding.name : ""}
+                            onChange={(e) => { const b = brandOptions.find((x) => x.name === e.target.value); setEditForm((f) => ({ ...f, branding: b ? { ...b } : { ...emptyBranding } })); }}
+                            className="w-full px-3 py-2 text-sm border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400">
+                            <option value="">— Custom / new brand —</option>
+                            {brandOptions.map((b) => <option key={b.name} value={b.name}>{b.name}</option>)}
+                          </select>
+                        )}
+                        {["name", "logo", "email", "phone", "address"].map((k) => (
+                          <div key={k}>
+                            <input type="text" value={editForm.branding?.[k] || ""}
+                              onChange={(e) => setEditForm({ ...editForm, branding: { ...editForm.branding, [k]: e.target.value } })}
+                              placeholder={k === "name" ? "Brand name" : k === "logo" ? "Logo URL (or upload below)" : k}
+                              className="w-full px-3 py-2 text-sm border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+                            {k === "logo" && (
+                              <div className="flex items-center gap-2 mt-1">
+                                <label className="text-xs text-indigo-600 font-medium cursor-pointer hover:underline">
+                                  📷 Upload logo
+                                  <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadLogo(e.target.files?.[0], (url) => setEditForm((f) => ({ ...f, branding: { ...f.branding, logo: url } })))} />
+                                </label>
+                                {editForm.branding?.logo && <img src={editForm.branding.logo} alt="logo" className="h-8 w-8 object-contain rounded border border-indigo-200" />}
+                              </div>
+                            )}
+                          </div>
+                        ))}
                         <div className="flex gap-2">
                           <button onClick={saveEdit} className="px-4 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition">Save</button>
                           <button onClick={() => setEditingId(null)} className="px-4 py-1.5 text-xs font-medium rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-50 transition">Cancel</button>
@@ -462,6 +712,51 @@ export default function CreateCampaign() {
 
       {tab === "settings" && (
         <div className="space-y-6">
+          {/* Default Brand */}
+          <div className="bg-white rounded-2xl shadow-md p-5 border border-amber-100 space-y-3">
+            <div className="flex justify-between items-center">
+              <h3 className="font-serif font-bold text-amber-900">🏷️ Default Brand</h3>
+              {!editingBrand ? (
+                <button onClick={() => setEditingBrand(true)} className="text-xs text-[#D35400] font-medium hover:underline">✏️ Edit</button>
+              ) : (
+                <div className="flex gap-2">
+                  <button onClick={saveBrandDefault} className="text-xs bg-[#D35400] text-white px-3 py-1 rounded-lg hover:bg-[#B94500]">Save</button>
+                  <button onClick={() => { setEditingBrand(false); fetchBrandDefault(); }} className="text-xs border border-gray-300 text-gray-500 px-3 py-1 rounded-lg hover:bg-gray-50">Cancel</button>
+                </div>
+              )}
+            </div>
+            <p className="text-xs text-[#5D6D7E]">Shown across the site and used as the fallback when a campaign doesn't set its own branding.</p>
+            {editingBrand ? (
+              <div className="space-y-2">
+                {["name", "logo", "email", "phone", "address"].map((k) => (
+                  <div key={k}>
+                    <input type="text" value={brandDefault[k] || ""} onChange={(e) => setBrandDefault((b) => ({ ...b, [k]: e.target.value }))}
+                      placeholder={k === "name" ? "Brand name" : k === "logo" ? "Logo image URL (or upload below)" : k === "email" ? "Contact email" : k === "phone" ? "Phone" : "Address"}
+                      className="w-full px-3 py-2 border border-amber-200 rounded-lg bg-amber-50/50 focus:outline-none focus:ring-2 focus:ring-amber-400 placeholder-amber-300 text-sm" />
+                    {k === "logo" && (
+                      <div className="flex items-center gap-2 mt-1">
+                        <label className="text-xs text-[#D35400] font-medium cursor-pointer hover:underline">
+                          📷 Upload logo
+                          <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadLogo(e.target.files?.[0], (url) => setBrandDefault((b) => ({ ...b, logo: url })))} />
+                        </label>
+                        {brandDefault.logo && <img src={brandDefault.logo} alt="logo" className="h-8 w-8 object-contain rounded border border-amber-200" />}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="flex items-center gap-3 bg-[#FDF2E9] rounded-xl p-3">
+                {brandDefault.logo && <img src={brandDefault.logo} alt={brandDefault.name} className="w-12 h-12 rounded-lg object-contain border border-[#E8DCCF] flex-shrink-0" />}
+                <div className="text-sm min-w-0">
+                  <p className="font-semibold text-[#D35400] truncate">{brandDefault.name}</p>
+                  <p className="text-xs text-[#5D6D7E] truncate">{brandDefault.email}{brandDefault.phone ? ` · ${brandDefault.phone}` : ""}</p>
+                  {brandDefault.address && <p className="text-xs text-[#5D6D7E] truncate">{brandDefault.address}</p>}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Payment Mode Toggle */}
           <div className="bg-white rounded-2xl shadow-md p-5 border border-amber-100">
             <h3 className="font-serif font-bold text-amber-900 mb-4">💳 Payment Mode</h3>
@@ -614,12 +909,24 @@ export default function CreateCampaign() {
               <div className="space-y-2">
                 {pendingDonations.map((d) => (
                   <div key={d._id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 bg-amber-50 rounded-xl border border-amber-200">
-                    <div>
-                      <p className="font-medium text-amber-900">{d.donorName} — <span className="text-[#D35400] font-bold">₹{d.amount.toLocaleString("en-IN")}</span></p>
-                      <p className="text-xs text-[#5D6D7E]">{d.campaignId?.title || "Campaign"} · {new Date(d.createdAt).toLocaleString("en-IN")}</p>
-                      {d.donorEmail && <p className="text-xs text-[#5D6D7E]">✉️ {d.donorEmail}</p>}
+                    <div className="flex items-center gap-3 min-w-0">
+                      {d.photoUrl ? (
+                        <img src={d.photoUrl} alt={d.donorName} className="w-10 h-10 rounded-full object-cover flex-shrink-0" />
+                      ) : (
+                        <div className="w-10 h-10 rounded-full bg-amber-100 flex items-center justify-center text-amber-500 flex-shrink-0">👤</div>
+                      )}
+                      <div className="min-w-0">
+                        <p className="font-medium text-amber-900 truncate">{d.donorName} — <span className="text-[#D35400] font-bold">₹{d.amount.toLocaleString("en-IN")}</span>{d.units ? <span className="text-xs text-amber-600"> ({Math.round(d.units).toLocaleString("en-IN")} units)</span> : null}</p>
+                        <p className="text-xs text-[#5D6D7E]">{d.campaignId?.title || "Campaign"} · {new Date(d.createdAt).toLocaleString("en-IN")}</p>
+                        {d.donorEmail && <p className="text-xs text-[#5D6D7E] truncate">✉️ {d.donorEmail}</p>}
+                      </div>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex gap-2 flex-wrap items-center">
+                      <label className="text-xs text-amber-700 font-medium cursor-pointer hover:underline">
+                        {d.photoUrl ? "Replace photo" : "📷 Add photo"}
+                        <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadDonationPhoto(d._id, e.target.files?.[0])} />
+                      </label>
+                      {d.photoUrl && <button onClick={() => removeDonationPhoto(d._id)} className="text-xs text-red-500 hover:underline">Remove</button>}
                       <button onClick={() => approveDonation(d._id)}
                         className="px-3 py-1.5 text-xs font-medium rounded-lg bg-green-500 text-white hover:bg-green-600 transition">✅ Approve</button>
                       <button onClick={() => rejectDonation(d._id)}
@@ -646,6 +953,8 @@ export default function CreateCampaign() {
               placeholder="Donor Email (optional)" className="w-full px-3 py-2 border border-amber-200 rounded-lg bg-amber-50/50 focus:outline-none focus:ring-2 focus:ring-amber-400 placeholder-amber-300" />
             <input type="number" min="1" value={manualDonation.amount} onChange={(e) => setManualDonation({ ...manualDonation, amount: e.target.value })}
               placeholder="Amount (₹)" className="w-full px-3 py-2 border border-amber-200 rounded-lg bg-amber-50/50 focus:outline-none focus:ring-2 focus:ring-amber-400 placeholder-amber-300" />
+            <input type="number" min="0" value={manualDonation.units} onChange={(e) => setManualDonation({ ...manualDonation, units: e.target.value })}
+              placeholder="Units (optional — for quantity campaigns)" className="w-full px-3 py-2 border border-amber-200 rounded-lg bg-amber-50/50 focus:outline-none focus:ring-2 focus:ring-amber-400 placeholder-amber-300" />
             <input type="text" value={manualDonation.transactionId} onChange={(e) => setManualDonation({ ...manualDonation, transactionId: e.target.value })}
               placeholder="UPI Transaction ID (optional)" className="w-full px-3 py-2 border border-amber-200 rounded-lg bg-amber-50/50 focus:outline-none focus:ring-2 focus:ring-amber-400 placeholder-amber-300" />
             <button onClick={recordManualDonation}

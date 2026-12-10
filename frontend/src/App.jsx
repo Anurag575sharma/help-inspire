@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route, useNavigate, useParams, Navigate, useLocation } from "react-router-dom";
 import { useState, useEffect } from "react";
+import { useBrand } from "./brand";
 import Home from "./pages/Home";
 import CampaignDetail from "./pages/CampaignDetail";
 import CreateCampaign from "./pages/CreateCampaign";
@@ -28,18 +29,23 @@ const PRABHUPADA_QUOTES = [
 
 function PublicNav() {
   const navigate = useNavigate();
+  const { brand } = useBrand();
   return (
     <>
       <div className="text-[11px] text-center py-1.5 tracking-[0.2em] font-medium text-[#FDF2E9]" style={{ background: "linear-gradient(90deg, #7B241C, #922B21, #7B241C)" }}>
         ✦ Hare Krishna Hare Krishna Krishna Krishna Hare Hare · Hare Rama Hare Rama Rama Rama Hare Hare ✦
       </div>
       <nav className="bg-white/95 backdrop-blur-lg border-b border-[#E8DCCF] sticky top-0 z-10 shadow-sm">
-        <div className="max-w-6xl mx-auto px-6 py-3 flex justify-between items-center">
-          <button onClick={() => navigate("/")} className="flex items-center gap-3 group">
-            <img src={LOGO} alt="ISKCON Ujjain" className="h-16 w-16 object-contain group-hover:scale-105 transition-transform rounded-lg" />
-            <div className="text-left">
-              <span className="text-xl font-serif font-bold text-[#7B241C] block leading-tight tracking-wide">ISKCON Ujjain</span>
-              <span className="text-[10px] text-[#D35400] tracking-[0.2em] uppercase font-medium">Ujjain · Serving Humanity Through Devotion</span>
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex justify-between items-center gap-3">
+          <button onClick={() => navigate("/")} className="flex items-center gap-2 sm:gap-3 group min-w-0">
+            {brand.logo ? (
+              <img src={brand.logo} alt={brand.name} className="h-12 w-12 sm:h-16 sm:w-16 object-contain group-hover:scale-105 transition-transform rounded-lg flex-shrink-0" />
+            ) : (
+              <span className="h-12 w-12 sm:h-16 sm:w-16 rounded-lg bg-[#FDF2E9] flex items-center justify-center text-2xl sm:text-3xl flex-shrink-0 group-hover:scale-105 transition-transform">🙏</span>
+            )}
+            <div className="text-left min-w-0">
+              <span className="text-base sm:text-xl font-serif font-bold text-[#7B241C] block leading-tight tracking-wide truncate">{brand.name}</span>
+              <span className="text-[9px] sm:text-[10px] text-[#D35400] tracking-[0.15em] sm:tracking-[0.2em] uppercase font-medium">Serving Humanity Through Devotion</span>
             </div>
           </button>
           <a href="https://centers.iskcondesiretree.com/india/" target="_blank" rel="noopener noreferrer" className="hidden sm:flex items-center gap-2 text-sm font-medium text-[#D35400] hover:text-[#7B241C] bg-[#FDF2E9] hover:bg-[#FADBD8] px-5 py-2.5 rounded-full transition-all border border-[#E8DCCF]">
@@ -52,6 +58,7 @@ function PublicNav() {
 }
 
 function PublicFooter() {
+  const { brand } = useBrand();
   const [quoteIndex, setQuoteIndex] = useState(Math.floor(Math.random() * PRABHUPADA_QUOTES.length));
   useEffect(() => {
     const timer = setInterval(() => setQuoteIndex((i) => (i + 1) % PRABHUPADA_QUOTES.length), 10000);
@@ -70,16 +77,20 @@ function PublicFooter() {
         </p>
         <div className="flex flex-col sm:flex-row justify-between items-center gap-2 text-xs text-[#5D6D7E]/70 pt-2 border-t border-[#E8DCCF]">
           <div className="flex items-center gap-2">
-            <img src={LOGO} alt="ISKCON Ujjain" className="h-5 w-5 object-contain" />
-            <span className="font-medium">ISKCON Ujjain</span>
+            {brand.logo ? (
+              <img src={brand.logo} alt={brand.name} className="h-5 w-5 object-contain" />
+            ) : (
+              <span className="text-sm">🙏</span>
+            )}
+            <span className="font-medium">{brand.name}</span>
           </div>
-          <div className="flex items-center gap-3">
-            <span>📞 +91 76929 32955</span>
-            <span>✉️ iyfcentral@iskconujjain.com</span>
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+            {brand.phone && <span>📞 {brand.phone}</span>}
+            {brand.email && <span className="break-all">✉️ {brand.email}</span>}
           </div>
         </div>
         <p className="text-center text-[10px] text-[#5D6D7E]/50">
-          International Society for Krishna Consciousness (ISKCON) · Ujjain, Madhya Pradesh
+          {brand.name}{brand.address ? ` · ${brand.address}` : ""}
         </p>
         <div className="flex justify-center gap-4 text-[11px] text-[#D35400]/70">
           <button onClick={() => setShowPolicy("contact")} className="hover:text-[#7B241C] hover:underline transition-colors">Contact Us</button>
@@ -100,10 +111,10 @@ function PublicFooter() {
             <>
               <h2 className="text-xl font-serif font-bold text-[#7B241C] mb-4">Contact Us</h2>
               <div className="space-y-3 text-sm text-[#5D6D7E]">
-                <p><strong className="text-[#17202A]">Organization:</strong> International Society for Krishna Consciousness (ISKCON), Ujjain</p>
-                <p><strong className="text-[#17202A]">Address:</strong> ISKCON Temple, Ujjain, Madhya Pradesh, India</p>
-                <p><strong className="text-[#17202A]">Email:</strong> <a href="mailto:iyfcentral@iskconujjain.com" className="text-[#D35400] hover:underline">iyfcentral@iskconujjain.com</a></p>
-                <p><strong className="text-[#17202A]">Phone:</strong> +91 76929 32955</p>
+                <p><strong className="text-[#17202A]">Organization:</strong> {brand.name}</p>
+                {brand.address && <p><strong className="text-[#17202A]">Address:</strong> {brand.address}</p>}
+                <p><strong className="text-[#17202A]">Email:</strong> <a href={`mailto:${brand.email}`} className="text-[#D35400] hover:underline break-all">{brand.email}</a></p>
+                {brand.phone && <p><strong className="text-[#17202A]">Phone:</strong> {brand.phone}</p>}
                 <p><strong className="text-[#17202A]">Website:</strong> <a href="https://iskconujjain.com" target="_blank" rel="noopener noreferrer" className="text-[#D35400] hover:underline">iskconujjain.com</a></p>
                 <p className="text-xs text-[#5D6D7E]/60 pt-2">For any queries regarding donations, campaigns, or receipts, please reach out via email or phone during office hours (9 AM – 6 PM IST).</p>
               </div>
@@ -118,7 +129,7 @@ function PublicFooter() {
                 <p><strong className="text-[#17202A]">How We Use Your Information:</strong> Your information is used solely to process donations, send donation receipts, display donor recognition (unless you choose anonymous), and communicate about campaigns you have supported.</p>
                 <p><strong className="text-[#17202A]">Data Security:</strong> We implement industry-standard security measures including HTTPS encryption, input sanitization, and secure payment processing to protect your data.</p>
                 <p><strong className="text-[#17202A]">Third-Party Services:</strong> We use Cashfree for payment processing, Cloudinary for image hosting, and Gmail SMTP for email receipts. These services have their own privacy policies.</p>
-                <p><strong className="text-[#17202A]">Data Retention:</strong> Donation records are retained for tax compliance and accounting purposes. You may request deletion of your personal data by contacting us at iyfcentral@iskconujjain.com.</p>
+                <p><strong className="text-[#17202A]">Data Retention:</strong> Donation records are retained for tax compliance and accounting purposes. You may request deletion of your personal data by contacting us at {brand.email}.</p>
                 <p><strong className="text-[#17202A]">Cookies:</strong> This website does not use tracking cookies. Only essential cookies required for website functionality may be used.</p>
               </div>
             </>
@@ -148,7 +159,7 @@ function PublicFooter() {
                   <li>Incorrect amount charged due to system malfunction</li>
                   <li>Payment deducted but donation not recorded in our system</li>
                 </ul>
-                <p><strong className="text-[#17202A]">Refund Process:</strong> To request a refund, please email iyfcentral@iskconujjain.com with your payment details (order ID, amount, date) within 7 days of the transaction. Refund requests will be reviewed within 5-7 business days.</p>
+                <p><strong className="text-[#17202A]">Refund Process:</strong> To request a refund, please email {brand.email} with your payment details (order ID, amount, date) within 7 days of the transaction. Refund requests will be reviewed within 5-7 business days.</p>
                 <p><strong className="text-[#17202A]">Refund Timeline:</strong> Approved refunds will be processed within 7-10 business days and credited back to the original payment method.</p>
                 <p><strong className="text-[#17202A]">Cancellation:</strong> Once a payment is initiated through the payment gateway, it cannot be cancelled mid-transaction. If the payment fails, no amount will be deducted.</p>
                 <p><strong className="text-[#17202A]">UPI/QR Donations:</strong> For donations made via UPI/QR code, refund requests must include the payment screenshot and transaction reference number.</p>
@@ -190,6 +201,7 @@ function CampaignPage() {
 
 function AdminPage() {
   const navigate = useNavigate();
+  const { brand } = useBrand();
   const { pathname } = window.location;
   useEffect(() => { if (pathname !== "/admin") navigate("/admin", { replace: true }); }, [pathname]);
 
@@ -198,8 +210,8 @@ function AdminPage() {
       <nav className="bg-white/95 backdrop-blur-lg border-b border-[#E8DCCF] sticky top-0 z-10 shadow-sm">
         <div className="max-w-6xl mx-auto px-6 py-3 flex justify-between items-center">
           <button onClick={() => navigate("/admin")} className="flex items-center gap-3">
-            <img src={LOGO} alt="ISKCON Ujjain" className="h-12 w-12 object-contain rounded-lg" />
-            <span className="text-lg font-serif font-bold text-[#7B241C]">Admin Panel</span>
+            <img src={brand.logo || LOGO} alt={brand.name} className="h-12 w-12 object-contain rounded-lg" />
+            <span className="text-lg font-serif font-bold text-[#7B241C]">{brand.name} · Admin</span>
           </button>
           <button onClick={() => navigate("/")} className="text-[#D35400] text-sm font-medium hover:text-[#7B241C] transition-colors">← Back to site</button>
         </div>

@@ -1,6 +1,11 @@
 const nodemailer = require("nodemailer");
 
-function buildHtml({ donorName, amount, campaignTitle, paymentId }) {
+function buildHtml({ donorName, amount, campaignTitle, paymentId, brand }) {
+  brand = brand || {};
+  const brandName = brand.name || "Inspire HELP";
+  const brandPhone = brand.phone || "+91 76929 32955";
+  const brandEmail = brand.email || process.env.EMAIL_USER || "";
+  const brandAddress = brand.address || "";
   const date = new Date().toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" });
   return `
     <div style="font-family: Arial, sans-serif; max-width: 500px; margin: 0 auto; background: #fffbeb; border: 1px solid #f59e0b; border-radius: 12px; overflow: hidden;">
@@ -27,19 +32,21 @@ function buildHtml({ donorName, amount, campaignTitle, paymentId }) {
         </p>
       </div>
       <div style="background: #7B241C; padding: 12px; text-align: center; color: #FADBD8; font-size: 11px;">
-        <p style="margin: 0;">Inspire HELP · Bhopal, MP</p>
-        <p style="margin: 3px 0 0;">📞 +91 76929 32955 · ✉️ inspiremanit@gmail.com</p>
+        <p style="margin: 0;">${brandName}${brandAddress ? " · " + brandAddress : ""}</p>
+        <p style="margin: 3px 0 0;">📞 ${brandPhone} · ✉️ ${brandEmail}</p>
       </div>
     </div>
   `;
 }
 
-async function sendDonationReceipt({ donorName, donorEmail, amount, campaignTitle, paymentId }) {
+async function sendDonationReceipt({ donorName, donorEmail, amount, campaignTitle, paymentId, brand }) {
   try {
     if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
       console.log("No email provider configured, skipping receipt.");
       return;
     }
+
+    const brandName = (brand && brand.name) || "Inspire HELP";
 
     const transporter = nodemailer.createTransport({
       service: "gmail",
@@ -47,10 +54,10 @@ async function sendDonationReceipt({ donorName, donorEmail, amount, campaignTitl
     });
 
     await transporter.sendMail({
-      from: `"Inspire HELP" <${process.env.EMAIL_USER}>`,
+      from: `"${brandName}" <${process.env.EMAIL_USER}>`,
       to: donorEmail,
       subject: `🙏 Hare Krishna! Donation Receipt – ₹${amount.toLocaleString("en-IN")}`,
-      html: buildHtml({ donorName, amount, campaignTitle, paymentId }),
+      html: buildHtml({ donorName, amount, campaignTitle, paymentId, brand }),
     });
 
     console.log("Receipt sent via SMTP");
