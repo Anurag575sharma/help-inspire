@@ -6,6 +6,9 @@ A full-featured donation campaign platform with Cashfree payment integration, bu
 
 ### Public
 - Multi-campaign homepage with progress bars and donor counts
+- **Two campaign goal types**: amount (₹ target) or **quantity** (e.g. "Gita" — unit label, price per unit, target count); donors buy units or give a custom amount
+- **Per-campaign branding** (name, logo, email, phone, address) shown on the campaign's shared link, with a neutral platform brand (अर्पणम्) on the home page
+- **Donor photo** upload — shown with the donor's name on the donor wall after admin approval
 - Campaign detail page with image slideshow
 - Dynamic quick donation amounts based on campaign target
 - Cashfree payment gateway with UPI, cards, netbanking, wallets
@@ -27,6 +30,9 @@ A full-featured donation campaign platform with Cashfree payment integration, bu
 ### Admin Panel (`/admin`)
 - Password-protected access
 - Create, edit, hide, delete campaigns
+- Per-campaign **goal type**: amount or quantity (unit label + price per unit + target count)
+- Per-campaign **branding override** (name/logo/email/phone/address) with a "use existing brand" dropdown and logo upload; a global **default brand** in Settings
+- **Donor photo management**: add/replace/delete a donor's photo from the Pending list or the per-campaign **View Donors** list; public display is approval-gated
 - Multi-image upload (Cloudinary) with cover image
 - Custom WhatsApp share message per campaign
 - Download donors as CSV
@@ -46,6 +52,7 @@ A full-featured donation campaign platform with Cashfree payment integration, bu
 - Atomic payment verification (no double-counting)
 - Amount mismatch detection
 - Generic error messages (no internal details exposed)
+- Cloudinary cleanup: removed/replaced images are deleted (scoped to the app's own upload folder, so pasted external URLs are never touched)
 
 ## Tech Stack
 
