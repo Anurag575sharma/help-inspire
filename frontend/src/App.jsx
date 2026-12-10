@@ -12,7 +12,7 @@ function ScrollToTop() {
   return null;
 }
 
-const LOGO = "https://iskconujjaindonation.com/wp-content/uploads/2023/12/cropped-MEHARUN_NEW-LOGO-ISKCON-1001x1024.png";
+const LOGO = "https://res.cloudinary.com/dqomft1xi/image/upload/v1796915829/iskcon-campaigns/zpotstvm0w64jwhbynsv.svg";
 
 const PRABHUPADA_QUOTES = [
   "If you simply give some contribution to spreading this Krishna consciousness movement, you get a permanent credit.",
@@ -38,19 +38,12 @@ function PublicNav() {
       <nav className="bg-white/95 backdrop-blur-lg border-b border-[#E8DCCF] sticky top-0 z-10 shadow-sm">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex justify-between items-center gap-3">
           <button onClick={() => navigate("/")} className="flex items-center gap-2 sm:gap-3 group min-w-0">
-            {brand.logo ? (
-              <img src={brand.logo} alt={brand.name} className="h-12 w-12 sm:h-16 sm:w-16 object-contain group-hover:scale-105 transition-transform rounded-lg flex-shrink-0" />
-            ) : (
-              <span className="h-12 w-12 sm:h-16 sm:w-16 rounded-lg bg-[#FDF2E9] flex items-center justify-center text-2xl sm:text-3xl flex-shrink-0 group-hover:scale-105 transition-transform">🙏</span>
-            )}
+            <img src={brand.logo || LOGO} alt={brand.name} className="h-12 w-12 sm:h-16 sm:w-16 object-contain group-hover:scale-105 transition-transform rounded-lg flex-shrink-0" />
             <div className="text-left min-w-0">
               <span className="text-base sm:text-xl font-serif font-bold text-[#7B241C] block leading-tight tracking-wide truncate">{brand.name}</span>
               <span className="text-[9px] sm:text-[10px] text-[#D35400] tracking-[0.15em] sm:tracking-[0.2em] uppercase font-medium">Serving Humanity Through Devotion</span>
             </div>
           </button>
-          <a href="https://centers.iskcondesiretree.com/india/" target="_blank" rel="noopener noreferrer" className="hidden sm:flex items-center gap-2 text-sm font-medium text-[#D35400] hover:text-[#7B241C] bg-[#FDF2E9] hover:bg-[#FADBD8] px-5 py-2.5 rounded-full transition-all border border-[#E8DCCF]">
-            🛕 Find Nearby Centre
-          </a>
         </div>
       </nav>
     </>
@@ -64,9 +57,7 @@ function PublicFooter() {
     const timer = setInterval(() => setQuoteIndex((i) => (i + 1) % PRABHUPADA_QUOTES.length), 10000);
     return () => clearInterval(timer);
   }, []);
-
   const [showPolicy, setShowPolicy] = useState(null);
-
   return (
     <>
     <footer className="px-6 py-6 bg-[#FDF2E9] border-t border-[#E8DCCF]">
@@ -77,11 +68,7 @@ function PublicFooter() {
         </p>
         <div className="flex flex-col sm:flex-row justify-between items-center gap-2 text-xs text-[#5D6D7E]/70 pt-2 border-t border-[#E8DCCF]">
           <div className="flex items-center gap-2">
-            {brand.logo ? (
-              <img src={brand.logo} alt={brand.name} className="h-5 w-5 object-contain" />
-            ) : (
-              <span className="text-sm">🙏</span>
-            )}
+            <img src={brand.logo || LOGO} alt={brand.name} className="h-5 w-5 object-contain" />
             <span className="font-medium">{brand.name}</span>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
@@ -103,7 +90,6 @@ function PublicFooter() {
         </div>
       </div>
     </footer>
-
     {showPolicy && (
       <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 overflow-y-auto" onClick={() => setShowPolicy(null)}>
         <div className="bg-white rounded-2xl max-w-lg w-full max-h-[80vh] overflow-y-auto p-6 animate-fade-up" onClick={(e) => e.stopPropagation()}>
@@ -113,9 +99,9 @@ function PublicFooter() {
               <div className="space-y-3 text-sm text-[#5D6D7E]">
                 <p><strong className="text-[#17202A]">Organization:</strong> {brand.name}</p>
                 {brand.address && <p><strong className="text-[#17202A]">Address:</strong> {brand.address}</p>}
-                <p><strong className="text-[#17202A]">Email:</strong> <a href={`mailto:${brand.email}`} className="text-[#D35400] hover:underline break-all">{brand.email}</a></p>
+                {brand.email && <p><strong className="text-[#17202A]">Email:</strong> <a href={`mailto:${brand.email}`} className="text-[#D35400] hover:underline break-all">{brand.email}</a></p>}
                 {brand.phone && <p><strong className="text-[#17202A]">Phone:</strong> {brand.phone}</p>}
-                <p><strong className="text-[#17202A]">Website:</strong> <a href="https://iskconujjain.com" target="_blank" rel="noopener noreferrer" className="text-[#D35400] hover:underline">iskconujjain.com</a></p>
+                {brand.website && <p><strong className="text-[#17202A]">Website:</strong> <a href={brand.website} target="_blank" rel="noopener noreferrer" className="text-[#D35400] hover:underline">{brand.website}</a></p>}
                 <p className="text-xs text-[#5D6D7E]/60 pt-2">For any queries regarding donations, campaigns, or receipts, please reach out via email or phone during office hours (9 AM – 6 PM IST).</p>
               </div>
             </>
@@ -124,7 +110,7 @@ function PublicFooter() {
             <>
               <h2 className="text-xl font-serif font-bold text-[#7B241C] mb-4">Privacy Policy</h2>
               <div className="space-y-3 text-sm text-[#5D6D7E] leading-relaxed">
-                <p>ISKCON Ujjain respects your privacy and is committed to protecting your personal information.</p>
+                <p>{brand.name} respects your privacy and is committed to protecting your personal information.</p>
                 <p><strong className="text-[#17202A]">Information We Collect:</strong> When you make a donation, we collect your name, email address (optional), and donation amount. Payment details are processed securely by our payment gateway (Cashfree) and are not stored on our servers.</p>
                 <p><strong className="text-[#17202A]">How We Use Your Information:</strong> Your information is used solely to process donations, send donation receipts, display donor recognition (unless you choose anonymous), and communicate about campaigns you have supported.</p>
                 <p><strong className="text-[#17202A]">Data Security:</strong> We implement industry-standard security measures including HTTPS encryption, input sanitization, and secure payment processing to protect your data.</p>
@@ -139,12 +125,12 @@ function PublicFooter() {
               <h2 className="text-xl font-serif font-bold text-[#7B241C] mb-4">Terms & Conditions</h2>
               <div className="space-y-3 text-sm text-[#5D6D7E] leading-relaxed">
                 <p>By using this donation platform, you agree to the following terms:</p>
-                <p><strong className="text-[#17202A]">Donations:</strong> All donations are voluntary and made at the donor's discretion. Donations are used for the spiritual and social programs of ISKCON Ujjain as described in the respective campaign.</p>
+                <p><strong className="text-[#17202A]">Donations:</strong> All donations are voluntary and made at the donor's discretion. Donations are used for the spiritual and social programs of {brand.name} as described in the respective campaign.</p>
                 <p><strong className="text-[#17202A]">Payment Processing:</strong> Payments are processed securely through Cashfree Payments or via UPI/QR code. By making a payment, you agree to Cashfree's terms of service.</p>
-                <p><strong className="text-[#17202A]">Tax Benefits:</strong> Donations to ISKCON may be eligible for tax exemption under Section 80G of the Income Tax Act. Please consult your tax advisor for specific guidance. 80G receipts are provided upon request.</p>
+                <p><strong className="text-[#17202A]">Tax Benefits:</strong> Donations may be eligible for tax exemption under Section 80G of the Income Tax Act. Please consult your tax advisor for specific guidance. 80G receipts are provided upon request.</p>
                 <p><strong className="text-[#17202A]">Anonymous Donations:</strong> If you choose to donate anonymously, your name will not be displayed publicly. However, your donation record is maintained internally for accounting purposes.</p>
-                <p><strong className="text-[#17202A]">Accuracy:</strong> While we strive to keep campaign information accurate and up-to-date, ISKCON Ujjain reserves the right to modify campaign details, targets, and descriptions as needed.</p>
-                <p><strong className="text-[#17202A]">Liability:</strong> ISKCON Ujjain is not liable for any technical issues, payment failures, or service interruptions caused by third-party services. In case of payment deduction without confirmation, refunds will be processed automatically.</p>
+                <p><strong className="text-[#17202A]">Accuracy:</strong> While we strive to keep campaign information accurate and up-to-date, {brand.name} reserves the right to modify campaign details, targets, and descriptions as needed.</p>
+                <p><strong className="text-[#17202A]">Liability:</strong> {brand.name} is not liable for any technical issues, payment failures, or service interruptions caused by third-party services. In case of payment deduction without confirmation, refunds will be processed automatically.</p>
               </div>
             </>
           )}
@@ -152,7 +138,7 @@ function PublicFooter() {
             <>
               <h2 className="text-xl font-serif font-bold text-[#7B241C] mb-4">Cancellation & Refund Policy</h2>
               <div className="space-y-3 text-sm text-[#5D6D7E] leading-relaxed">
-                <p><strong className="text-[#17202A]">Donation Nature:</strong> Donations made through this platform are considered as voluntary contributions to ISKCON Ujjain's charitable activities. Once a donation is successfully processed, it is generally non-refundable.</p>
+                <p><strong className="text-[#17202A]">Donation Nature:</strong> Donations made through this platform are considered as voluntary contributions to {brand.name}'s charitable activities. Once a donation is successfully processed, it is generally non-refundable.</p>
                 <p><strong className="text-[#17202A]">Refund Eligibility:</strong> Refunds may be considered in the following cases:</p>
                 <ul className="list-disc pl-5 space-y-1">
                   <li>Duplicate payment due to technical error</li>
@@ -204,7 +190,6 @@ function AdminPage() {
   const { brand } = useBrand();
   const { pathname } = window.location;
   useEffect(() => { if (pathname !== "/admin") navigate("/admin", { replace: true }); }, [pathname]);
-
   return (
     <div className="min-h-screen flex flex-col" style={{ background: "#FAF6F0" }}>
       <nav className="bg-white/95 backdrop-blur-lg border-b border-[#E8DCCF] sticky top-0 z-10 shadow-sm">
