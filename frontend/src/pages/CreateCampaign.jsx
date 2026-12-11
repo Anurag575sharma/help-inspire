@@ -75,6 +75,52 @@ function DistributionUploader({ images, setImages, uploadHeaders, onDeleteUrl })
   );
 }
 
+// Optional per-campaign UPI override (UPI ID, QR image, WhatsApp). Blank fields fall back to global.
+function UpiOverride({ upi, setUpi, uploadHeaders, onDeleteQr, theme = "amber" }) {
+  const toast = useToast();
+  const [uploading, setUploading] = useState(false);
+  const u = upi || { upiId: "", qrImage: "", whatsappNo: "" };
+  const t = theme === "indigo"
+    ? { b: "border-indigo-200", bg: "bg-indigo-50", bgH: "hover:bg-indigo-100", tx: "text-indigo-700", ring: "focus:ring-indigo-400", input: "text-indigo-900", dim: "text-indigo-400" }
+    : { b: "border-amber-200", bg: "bg-amber-50", bgH: "hover:bg-amber-100", tx: "text-amber-700", ring: "focus:ring-amber-400", input: "text-amber-900", dim: "text-amber-400" };
+  const uploadQr = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("image", file);
+      const { data } = await api.post("/admin/upload", fd, { headers: { ...uploadHeaders, "Content-Type": "multipart/form-data" } });
+      setUpi({ ...u, qrImage: data.url });
+    } catch { toast.error("QR upload failed."); }
+    finally { setUploading(false); e.target.value = ""; }
+  };
+  const removeQr = () => { const old = u.qrImage; setUpi({ ...u, qrImage: "" }); if (onDeleteQr) onDeleteQr(old); };
+  return (
+    <details className={`rounded-lg border ${t.b} ${t.bg} bg-opacity-30 p-3`}>
+      <summary className={`text-sm font-medium ${t.tx} cursor-pointer`}>📱 Campaign QR / UPI <span className={`${t.dim} font-normal`}>(optional — blank uses the global UPI settings)</span></summary>
+      <div className="mt-3 space-y-2">
+        <input type="text" value={u.upiId} onChange={(e) => setUpi({ ...u, upiId: e.target.value })} placeholder="UPI ID (e.g. name@bank)"
+          className={`w-full px-3 py-2 border ${t.b} rounded-lg bg-white ${t.input} focus:outline-none focus:ring-2 ${t.ring} text-sm`} />
+        <input type="text" value={u.whatsappNo} onChange={(e) => setUpi({ ...u, whatsappNo: e.target.value })} placeholder="WhatsApp number with country code (e.g. 9176...)"
+          className={`w-full px-3 py-2 border ${t.b} rounded-lg bg-white ${t.input} focus:outline-none focus:ring-2 ${t.ring} text-sm`} />
+        <div className="flex items-center gap-2">
+          <label className={`inline-block px-4 py-2 rounded-lg border text-sm font-medium cursor-pointer ${uploading ? `${t.bg} ${t.dim} ${t.b}` : `${t.bg} ${t.tx} ${t.b} ${t.bgH}`}`}>
+            {uploading ? "Uploading..." : "📷 Upload QR"}
+            <input type="file" accept="image/*" className="hidden" disabled={uploading} onChange={uploadQr} />
+          </label>
+          {u.qrImage && (
+            <>
+              <img src={u.qrImage} alt="QR" className={`h-12 w-12 object-contain rounded border ${t.b}`} />
+              <button type="button" onClick={removeQr} className="text-xs text-red-500 hover:underline">Remove</button>
+            </>
+          )}
+        </div>
+      </div>
+    </details>
+  );
+}
+
 export default function CreateCampaign() {
   const toast = useToast();
   const emptyBranding = { name: "", logo: "", email: "", phone: "", address: "" };
@@ -82,6 +128,7 @@ export default function CreateCampaign() {
     title: "", description: "", image: "", images: [], distributionImages: [], priority: "", targetAmount: "", shareMessage: "",
     goalType: "amount", unitLabel: "", unitPrice: "", targetUnits: "", allowCustomAmount: true,
     branding: { ...emptyBranding },
+    upi: { upiId: "", qrImage: "", whatsappNo: "" },
   };
   const [form, setForm] = useState({ ...emptyForm });
   const [imageUrl, setImageUrl] = useState("");
@@ -104,6 +151,7 @@ export default function CreateCampaign() {
   const [editOriginalDistImages, setEditOriginalDistImages] = useState([]);
   const [editOriginalBrandLogo, setEditOriginalBrandLogo] = useState("");
   const [brandDefaultOriginalLogo, setBrandDefaultOriginalLogo] = useState("");
+  const [editOriginalUpiQr, setEditOriginalUpiQr] = useState("");
   const [editAmountId, setEditAmountId] = useState(null);
   const [editAmountVal, setEditAmountVal] = useState("");
   const [viewDonorsId, setViewDonorsId] = useState(null);
@@ -463,6 +511,7 @@ export default function CreateCampaign() {
     setEditOriginalImages(origImages);
     setEditOriginalDistImages(origDist);
     setEditOriginalBrandLogo(c.branding?.logo || "");
+    setEditOriginalUpiQr(c.upi?.qrImage || "");
     setEditForm({
       title: c.title, description: c.description, image: c.image,
       images: origImages,
@@ -478,6 +527,7 @@ export default function CreateCampaign() {
         name: c.branding?.name || "", logo: c.branding?.logo || "", email: c.branding?.email || "",
         phone: c.branding?.phone || "", address: c.branding?.address || "",
       },
+      upi: { upiId: c.upi?.upiId || "", qrImage: c.upi?.qrImage || "", whatsappNo: c.upi?.whatsappNo || "" },
     });
   };
 
@@ -738,6 +788,9 @@ export default function CreateCampaign() {
                 </div>
               </details>
 
+              <UpiOverride upi={form.upi} setUpi={(v) => setForm((f) => ({ ...f, upi: v }))}
+                uploadHeaders={headers} onDeleteQr={deleteCloudImage} theme="amber" />
+
               <div>
                 <label className="block text-sm font-medium text-amber-800 mb-1">WhatsApp Share Message <span className="text-amber-400 font-normal">(optional)</span></label>
                 <textarea rows={3} value={form.shareMessage} onChange={(e) => update("shareMessage", e.target.value)}
@@ -923,6 +976,8 @@ export default function CreateCampaign() {
                             )}
                           </div>
                         ))}
+                        <UpiOverride upi={editForm.upi || { upiId: "", qrImage: "", whatsappNo: "" }} setUpi={(v) => setEditForm((f) => ({ ...f, upi: v }))}
+                          uploadHeaders={headers} onDeleteQr={(old) => { if (old && old !== editOriginalUpiQr) deleteCloudImage(old); }} theme="indigo" />
                         <div className="flex gap-2">
                           <button onClick={saveEdit} className="px-4 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition">Save</button>
                           <button onClick={() => setEditingId(null)} className="px-4 py-1.5 text-xs font-medium rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-50 transition">Cancel</button>

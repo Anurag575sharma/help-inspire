@@ -17,6 +17,13 @@ function sanitizeDist(arr) {
 }
 const distUrls = (arr) => (arr || []).map((d) => (typeof d === "string" ? d : d?.url)).filter(Boolean);
 
+// Normalize per-campaign UPI override; blank fields fall back to global settings at display time
+function sanitizeUpi(u) {
+  u = u || {};
+  const pick = (v) => (typeof v === "string" ? v.trim() : "");
+  return { upiId: pick(u.upiId), qrImage: pick(u.qrImage), whatsappNo: pick(u.whatsappNo) };
+}
+
 // Get all visible campaigns (public) with donor counts
 router.get("/campaigns", async (req, res) => {
   try {
@@ -81,6 +88,7 @@ router.post("/campaign", async (req, res) => {
       goalType,
       allowCustomAmount: req.body.allowCustomAmount !== false,
       branding: sanitizeBranding(req.body.branding),
+      upi: sanitizeUpi(req.body.upi),
     };
 
     if (goalType === "quantity") {
@@ -134,7 +142,7 @@ router.delete("/campaign/:id", async (req, res) => {
     const campaign = await Campaign.findByIdAndDelete(req.params.id);
     if (!campaign) return res.status(404).json({ error: "Campaign not found" });
 
-    deleteManyFromCloudinary([campaign.image, ...(campaign.images || []), ...distUrls(campaign.distributionImages), campaign.branding?.logo]);
+    deleteManyFromCloudinary([campaign.image, ...(campaign.images || []), ...distUrls(campaign.distributionImages), campaign.branding?.logo, campaign.upi?.qrImage]);
     res.json({ message: "Campaign deleted." });
   } catch (err) {
     res.status(500).json({ error: "Something went wrong." });
@@ -158,6 +166,7 @@ router.put("/campaign/:id", async (req, res) => {
     if (req.body.priority !== undefined) updates.priority = Number(req.body.priority) || 0;
     if (req.body.shareMessage !== undefined) updates.shareMessage = req.body.shareMessage;
     if (req.body.branding !== undefined) updates.branding = sanitizeBranding(req.body.branding);
+    if (req.body.upi !== undefined) updates.upi = sanitizeUpi(req.body.upi);
     if (req.body.allowCustomAmount !== undefined) updates.allowCustomAmount = req.body.allowCustomAmount !== false;
 
     if (req.body.goalType === "quantity") {
@@ -190,6 +199,9 @@ router.put("/campaign/:id", async (req, res) => {
     // Distribution images removed by this edit
     const newDistUrls = distUrls(campaign.distributionImages);
     distUrls(old.distributionImages).forEach((u) => { if (!newDistUrls.includes(u)) removed.push(u); });
+    // Campaign QR image replaced/removed by this edit
+    const oldQr = old.upi?.qrImage, newQr = campaign.upi?.qrImage;
+    if (oldQr && oldQr !== newQr) removed.push(oldQr);
     deleteManyFromCloudinary(removed);
 
     res.json(campaign);

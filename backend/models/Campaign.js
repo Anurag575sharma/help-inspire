@@ -30,6 +30,13 @@ const campaignSchema = new mongoose.Schema({
     phone: { type: String, default: "" },
     address: { type: String, default: "" },
   },
+
+  // Optional per-campaign UPI override. Blank fields fall back to the global UPI settings.
+  upi: {
+    upiId: { type: String, default: "" },
+    qrImage: { type: String, default: "" },
+    whatsappNo: { type: String, default: "" },
+  },
 }, { timestamps: true });
 
 module.exports = mongoose.model("Campaign", campaignSchema);

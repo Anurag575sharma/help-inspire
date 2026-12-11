@@ -163,6 +163,12 @@ export default function CampaignDetail({ id, onBack }) {
   const unitPrice = campaign.unitPrice || 0;
   // Distinct donation amounts (donors already sorted desc) → medal by amount, so equal amounts get the same tag
   const donorAmounts = [...new Set(donors.map((x) => x.amount))];
+  // Per-campaign UPI override, falling back to the global UPI settings for any blank field
+  const resolvedUpi = {
+    upiId: campaign.upi?.upiId || upiDetails.upiId,
+    qrImage: campaign.upi?.qrImage || upiDetails.qrImage,
+    whatsappNo: campaign.upi?.whatsappNo || upiDetails.whatsappNo,
+  };
   const progress = isQty
     ? Math.min(((campaign.collectedUnits || 0) / (campaign.targetUnits || 1)) * 100, 100)
     : Math.min((campaign.collectedAmount / campaign.targetAmount) * 100, 100);
@@ -501,16 +507,16 @@ export default function CampaignDetail({ id, onBack }) {
               <p className="text-[#5D6D7E] text-xs sm:text-sm mt-1">Scan QR or use UPI ID to pay <span className="font-bold text-[#D35400]">₹{Number(amount).toLocaleString("en-IN")}</span>{isQty && unitsToRecord ? <span> for {Math.round(unitsToRecord).toLocaleString("en-IN")} {unit}</span> : null}</p>
             </div>
 
-            {upiDetails.qrImage && (
-              <img src={upiDetails.qrImage} alt="UPI QR Code" className="w-36 h-36 sm:w-48 sm:h-48 mx-auto rounded-xl border border-[#E8DCCF]" />
+            {resolvedUpi.qrImage && (
+              <img src={resolvedUpi.qrImage} alt="UPI QR Code" className="w-36 h-36 sm:w-48 sm:h-48 mx-auto rounded-xl border border-[#E8DCCF]" />
             )}
 
-            {upiDetails.upiId && (
+            {resolvedUpi.upiId && (
               <div className="text-center">
                 <p className="text-xs text-[#5D6D7E] mb-1">UPI ID</p>
                 <div className="flex items-center justify-center gap-2">
-                  <code className="bg-[#FDF2E9] px-3 py-1.5 rounded-lg text-[#D35400] font-semibold text-sm">{upiDetails.upiId}</code>
-                  <button onClick={() => { navigator.clipboard.writeText(upiDetails.upiId); toast.success("UPI ID copied!"); }}
+                  <code className="bg-[#FDF2E9] px-3 py-1.5 rounded-lg text-[#D35400] font-semibold text-sm">{resolvedUpi.upiId}</code>
+                  <button onClick={() => { navigator.clipboard.writeText(resolvedUpi.upiId); toast.success("UPI ID copied!"); }}
                     className="text-xs text-[#D35400] hover:underline">Copy</button>
                 </div>
               </div>
@@ -521,7 +527,7 @@ export default function CampaignDetail({ id, onBack }) {
               <p className="text-xs text-[#5D6D7E] mt-1">After payment, send screenshot on WhatsApp for confirmation</p>
             </div>
 
-            <a href={`https://wa.me/${upiDetails.whatsappNo || "917692932955"}?text=${encodeURIComponent(`🙏 Hare Krishna!\n\nI just donated ₹${Number(amount).toLocaleString("en-IN")} for "${campaign?.title}" at ${brand.name}.\n\nName: ${isAnonymous ? "Anonymous" : donorName}\n\nAttaching payment screenshot.`)}`}
+            <a href={`https://wa.me/${resolvedUpi.whatsappNo || "917692932955"}?text=${encodeURIComponent(`🙏 Hare Krishna!\n\nI just donated ₹${Number(amount).toLocaleString("en-IN")} for "${campaign?.title}" at ${brand.name}.\n\nName: ${isAnonymous ? "Anonymous" : donorName}\n\nAttaching payment screenshot.`)}`}
               target="_blank" rel="noopener noreferrer"
               className="w-full py-2.5 bg-green-500 hover:bg-green-600 text-white font-semibold rounded-xl flex items-center justify-center gap-2 transition-all">
               💬 Send Screenshot on WhatsApp
