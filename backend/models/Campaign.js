@@ -5,6 +5,10 @@ const campaignSchema = new mongoose.Schema({
   description: { type: String, required: true },
   image: { type: String, required: true },
   images: [{ type: String }],
+  // Distribution / "seva in action" photos, each with an optional location/caption, shown as a slideshow
+  distributionImages: [{ url: { type: String }, caption: { type: String, default: "" } }],
+  // Higher priority appears first on the public list; ties broken by newest
+  priority: { type: Number, default: 0 },
   targetAmount: { type: Number, required: true },
   collectedAmount: { type: Number, default: 0 },
   hidden: { type: Boolean, default: false },

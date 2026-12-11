@@ -1,11 +1,26 @@
 const express = require("express");
 const https = require("https");
+const crypto = require("crypto");
 const rateLimit = require("express-rate-limit");
 const router = express.Router();
 const Donation = require("../models/Donation");
 const Campaign = require("../models/Campaign");
 const { sendDonationReceipt } = require("../utils/mailer");
-const { upload, uploadToCloudinary } = require("../utils/cloudinary");
+const { upload, uploadToCloudinary, deleteFromCloudinary } = require("../utils/cloudinary");
+
+// Sign an uploaded image URL so only the uploader (who received the token) can later delete it.
+// Prevents anyone from deleting donor photos whose URLs are shown publicly on the donor wall.
+const UPLOAD_SECRET = process.env.ADMIN_PASSWORD || "dev-upload-secret";
+function signUrl(url) {
+  return crypto.createHmac("sha256", UPLOAD_SECRET).update(String(url)).digest("hex");
+}
+function tokenValid(url, token) {
+  if (!url || !token) return false;
+  const expected = signUrl(url);
+  const a = Buffer.from(String(token));
+  const b = Buffer.from(expected);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 
 // Public donor photo upload — image-only (enforced by multer), size-limited, rate-limited
 const photoUploadLimiter = rateLimit({ windowMs: 60 * 1000, max: 10, message: { error: "Please wait before uploading again." } });
@@ -13,9 +28,22 @@ router.post("/upload", photoUploadLimiter, upload.single("image"), async (req, r
   try {
     if (!req.file) return res.status(400).json({ error: "No image provided." });
     const url = await uploadToCloudinary(req.file.buffer);
-    res.json({ url });
+    res.json({ url, deleteToken: signUrl(url) });
   } catch (err) {
     res.status(500).json({ error: "Upload failed." });
+  }
+});
+
+// Public delete of a just-uploaded, not-yet-submitted donor photo. Requires the signed token
+// returned by /upload, so only the uploader can delete that specific image.
+router.post("/delete-upload", photoUploadLimiter, async (req, res) => {
+  try {
+    const { url, deleteToken } = req.body;
+    if (!tokenValid(url, deleteToken)) return res.status(403).json({ error: "Invalid delete request." });
+    await deleteFromCloudinary(url);
+    res.json({ message: "ok" });
+  } catch (err) {
+    res.status(500).json({ error: "Something went wrong." });
   }
 });
 

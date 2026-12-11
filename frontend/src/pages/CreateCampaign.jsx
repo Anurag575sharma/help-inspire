@@ -2,11 +2,84 @@ import { useState } from "react";
 import api from "../api";
 import { useToast } from "../components/Toast";
 
+// Reusable image gallery manager: upload (multi), paste URL + Add, thumbnails with remove.
+// Used for the distribution-photos galleries in both Create and Edit.
+// Distribution-photo manager: each photo is { url, caption }. Upload (multi) or paste URL + Add,
+// a caption/location text box per photo, and remove. Used in both Create and Edit.
+function DistributionUploader({ images, setImages, uploadHeaders, onDeleteUrl }) {
+  const toast = useToast();
+  const [uploading, setUploading] = useState(false);
+  const [urlVal, setUrlVal] = useState("");
+  const imgs = (images || []).map((d) => (typeof d === "string" ? { url: d, caption: "" } : d));
+
+  const addItems = (urls) => setImages([...imgs, ...urls.map((u) => ({ url: u, caption: "" }))]);
+  const doUpload = async (e) => {
+    const files = Array.from(e.target.files);
+    if (!files.length) return;
+    setUploading(true);
+    try {
+      const urls = [];
+      for (const file of files) {
+        const fd = new FormData();
+        fd.append("image", file);
+        const { data } = await api.post("/admin/upload", fd, { headers: { ...uploadHeaders, "Content-Type": "multipart/form-data" } });
+        urls.push(data.url);
+      }
+      addItems(urls);
+    } catch { toast.error("Image upload failed."); }
+    finally { setUploading(false); e.target.value = ""; }
+  };
+  const addUrl = () => {
+    const u = urlVal.trim();
+    if (!u) return;
+    if (!imgs.some((x) => x.url === u)) addItems([u]);
+    setUrlVal("");
+  };
+  const setCaption = (idx, caption) => setImages(imgs.map((x, i) => (i === idx ? { ...x, caption } : x)));
+  const removeAt = (idx) => {
+    const u = imgs[idx]?.url;
+    setImages(imgs.filter((_, i) => i !== idx));
+    if (onDeleteUrl) onDeleteUrl(u);
+  };
+
+  return (
+    <div>
+      <label className="block text-sm font-medium text-amber-800 mb-1">Distribution Photos <span className="text-amber-400 font-normal">(optional — slideshow with captions on the campaign page)</span></label>
+      <label className={`inline-block px-4 py-2 rounded-lg border text-sm font-medium cursor-pointer transition-all ${uploading ? "bg-amber-50 text-amber-400 border-amber-200" : "bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100"}`}>
+        {uploading ? "Uploading..." : "📷 Upload"}
+        <input type="file" accept="image/*" multiple className="hidden" disabled={uploading} onChange={doUpload} />
+      </label>
+      <div className="flex gap-2 items-center mt-2">
+        <input type="url" value={urlVal} onChange={(e) => setUrlVal(e.target.value)}
+          placeholder="or paste image URL"
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addUrl(); } }}
+          className="flex-1 min-w-0 px-3 py-2 border border-amber-200 rounded-lg bg-white text-amber-900 focus:outline-none focus:ring-2 focus:ring-amber-400 placeholder-gray-300 text-sm" />
+        <button type="button" onClick={addUrl} disabled={!urlVal.trim()}
+          className="px-4 py-2 rounded-lg border border-amber-200 bg-amber-50 text-amber-700 text-sm font-medium hover:bg-amber-100 disabled:opacity-50 flex-shrink-0">Add</button>
+      </div>
+      {imgs.length > 0 && (
+        <div className="mt-3 space-y-2">
+          {imgs.map((item, idx) => (
+            <div key={idx} className="flex items-center gap-3 bg-white border border-amber-200 rounded-lg p-2">
+              <img src={item.url} alt={`Photo ${idx + 1}`} className="h-14 w-14 rounded-lg object-cover flex-shrink-0 border border-amber-100" />
+              <input type="text" value={item.caption || ""} onChange={(e) => setCaption(idx, e.target.value)}
+                placeholder="📍 Location / caption (e.g. Jhabua tribal village)"
+                className="flex-1 min-w-0 px-3 py-2 border border-amber-200 rounded-lg bg-amber-50/50 text-amber-900 focus:outline-none focus:ring-2 focus:ring-amber-400 placeholder-amber-300 text-sm" />
+              <button type="button" onClick={() => removeAt(idx)} aria-label="Remove photo"
+                className="w-7 h-7 flex-shrink-0 bg-red-100 text-red-600 rounded-full text-sm flex items-center justify-center hover:bg-red-200">×</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function CreateCampaign() {
   const toast = useToast();
   const emptyBranding = { name: "", logo: "", email: "", phone: "", address: "" };
   const emptyForm = {
-    title: "", description: "", image: "", images: [], targetAmount: "", shareMessage: "",
+    title: "", description: "", image: "", images: [], distributionImages: [], priority: "", targetAmount: "", shareMessage: "",
     goalType: "amount", unitLabel: "", unitPrice: "", targetUnits: "", allowCustomAmount: true,
     branding: { ...emptyBranding },
   };
@@ -20,10 +93,15 @@ export default function CreateCampaign() {
   const [adminPw, setAdminPw] = useState("");
   const [authed, setAuthed] = useState(false);
   const [authError, setAuthError] = useState("");
+  const [loggingIn, setLoggingIn] = useState(false);
+  const [photoBusyId, setPhotoBusyId] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [donorFilter, setDonorFilter] = useState("all");
   const [editingId, setEditingId] = useState(null);
-  const [editForm, setEditForm] = useState({ title: "", description: "", image: "", targetAmount: "" });
+  const [editForm, setEditForm] = useState({ title: "", description: "", image: "", images: [], targetAmount: "" });
+  const [editImageUrl, setEditImageUrl] = useState("");
+  const [editOriginalImages, setEditOriginalImages] = useState([]);
+  const [editOriginalDistImages, setEditOriginalDistImages] = useState([]);
   const [editAmountId, setEditAmountId] = useState(null);
   const [editAmountVal, setEditAmountVal] = useState("");
   const [viewDonorsId, setViewDonorsId] = useState(null);
@@ -161,24 +239,33 @@ export default function CreateCampaign() {
   // Admin uploads/replaces a photo for a specific donation (Cloudinary + attach)
   const uploadDonationPhoto = async (donationId, file, campaignId) => {
     if (!file) return;
+    setPhotoBusyId(donationId);
     try {
       const fd = new FormData();
       fd.append("image", file);
       const { data } = await api.post("/admin/upload", fd, { headers: { ...headers, "Content-Type": "multipart/form-data" } });
       await api.patch(`/admin/donation/${donationId}/photo`, { photoUrl: data.url }, { headers });
+      // Optimistically show the new photo immediately, then refresh from the server
+      setViewDonorsList((list) => list.map((d) => d._id === donationId ? { ...d, photoUrl: data.url } : d));
+      setPendingDonations((list) => list.map((d) => d._id === donationId ? { ...d, photoUrl: data.url } : d));
       toast.success("Photo updated.");
       if (campaignId) refreshDonors(campaignId);
       fetchPendingDonations();
     } catch { toast.error("Photo update failed."); }
+    finally { setPhotoBusyId(null); }
   };
 
   const removeDonationPhoto = async (donationId, campaignId) => {
+    setPhotoBusyId(donationId);
     try {
       await api.patch(`/admin/donation/${donationId}/photo`, { photoUrl: "" }, { headers });
+      setViewDonorsList((list) => list.map((d) => d._id === donationId ? { ...d, photoUrl: "" } : d));
+      setPendingDonations((list) => list.map((d) => d._id === donationId ? { ...d, photoUrl: "" } : d));
       toast.success("Photo removed.");
       if (campaignId) refreshDonors(campaignId);
       fetchPendingDonations();
     } catch { toast.error("Failed to remove photo."); }
+    finally { setPhotoBusyId(null); }
   };
 
   // Upload a brand logo image file to Cloudinary, then hand the resulting URL to `apply`
@@ -219,6 +306,7 @@ export default function CreateCampaign() {
   const handleLogin = async (e) => {
     e.preventDefault();
     if (!adminPw.trim()) { setAuthError("Enter admin password."); return; }
+    setLoggingIn(true); setAuthError("");
     try {
       await api.get("/admin/campaigns", { headers: { "x-admin-password": adminPw } }).then(({ data }) => {
         setCampaigns(data);
@@ -229,6 +317,7 @@ export default function CreateCampaign() {
         fetchBrandDefault();
       });
     } catch { setAuthError("Wrong admin password."); }
+    finally { setLoggingIn(false); }
   };
 
   const handleImageUpload = async (e) => {
@@ -254,11 +343,69 @@ export default function CreateCampaign() {
     finally { setUploading(false); e.target.value = ""; }
   };
 
+  // Delete one of OUR uploaded images from Cloudinary (safe: backend ignores non-folder/external URLs)
+  const deleteCloudImage = (url) => { if (url) api.post("/admin/delete-image", { url }, { headers }).catch(() => {}); };
+
   const removeImage = (idx) => {
+    const url = form.images[idx];
     setForm((f) => {
       const newImages = f.images.filter((_, i) => i !== idx);
       return { ...f, images: newImages, image: newImages[0] || "" };
     });
+    // In create, the image isn't referenced anywhere yet, so delete it from Cloudinary now
+    deleteCloudImage(url);
+  };
+
+  // Add a pasted image URL to the create form (used by the Add button and the Enter key)
+  const addImageUrlToForm = () => {
+    const url = imageUrl.trim();
+    if (!url) return;
+    if (!form.images.includes(url)) {
+      setForm((f) => ({ ...f, images: [...f.images, url], image: f.images.length === 0 ? url : f.image }));
+    }
+    setImageUrl("");
+  };
+
+  // Edit-form image management (mirrors the create form)
+  const handleEditImageUpload = async (e) => {
+    const files = Array.from(e.target.files);
+    if (!files.length) return;
+    setUploading(true);
+    try {
+      const urls = [];
+      for (const file of files) {
+        const fd = new FormData();
+        fd.append("image", file);
+        const { data } = await api.post("/admin/upload", fd, { headers: { ...headers, "Content-Type": "multipart/form-data" } });
+        urls.push(data.url);
+      }
+      setEditForm((f) => {
+        const newImages = [...(f.images || []), ...urls];
+        return { ...f, images: newImages, image: newImages[0] };
+      });
+    } catch { toast.error("Image upload failed."); }
+    finally { setUploading(false); e.target.value = ""; }
+  };
+
+  const removeEditImage = (idx) => {
+    const url = editForm.images?.[idx];
+    setEditForm((f) => {
+      const newImages = (f.images || []).filter((_, i) => i !== idx);
+      return { ...f, images: newImages, image: newImages[0] || "" };
+    });
+    // Only delete immediately if it was newly added in this edit. Originals are cleaned up on
+    // Save by the backend, so a Cancel never destroys an image the live campaign still uses.
+    if (url && !editOriginalImages.includes(url)) deleteCloudImage(url);
+  };
+
+  // Add a pasted image URL to the edit form (used by the Add button and the Enter key)
+  const addEditImageUrl = () => {
+    const url = editImageUrl.trim();
+    if (!url) return;
+    if (!(editForm.images || []).includes(url)) {
+      setEditForm((f) => { const imgs = [...(f.images || []), url]; return { ...f, images: imgs, image: imgs[0] }; });
+    }
+    setEditImageUrl("");
   };
 
   const handleSubmit = async (e) => {
@@ -283,6 +430,19 @@ export default function CreateCampaign() {
     finally { setLoading(false); }
   };
 
+  // Move a campaign up/down in the display order (persists via the reorder endpoint)
+  const moveCampaign = async (id, dir) => {
+    const idx = campaigns.findIndex((c) => c._id === id);
+    const swap = dir === "up" ? idx - 1 : idx + 1;
+    if (idx < 0 || swap < 0 || swap >= campaigns.length) return;
+    const reordered = [...campaigns];
+    [reordered[idx], reordered[swap]] = [reordered[swap], reordered[idx]];
+    setCampaigns(reordered);
+    try {
+      await api.post("/admin/campaigns/reorder", { ids: reordered.map((c) => c._id) }, { headers });
+    } catch { toast.error("Failed to reorder."); fetchCampaigns(); }
+  };
+
   const toggleHide = async (id) => {
     try { await api.patch(`/campaign/${id}/toggle-hide`, { adminPassword: adminPw }); fetchCampaigns(); toast.success("Visibility updated."); }
     catch (err) { toast.error(err.response?.data?.error || "Failed."); }
@@ -295,11 +455,21 @@ export default function CreateCampaign() {
 
   const startEdit = (c) => {
     setEditingId(c._id);
+    setEditImageUrl("");
+    const origImages = c.images?.length ? [...c.images] : (c.image ? [c.image] : []);
+    const origDist = c.distributionImages?.length ? [...c.distributionImages] : [];
+    setEditOriginalImages(origImages);
+    setEditOriginalDistImages(origDist);
     setEditForm({
       title: c.title, description: c.description, image: c.image,
-      targetAmount: String(c.targetAmount || ""),
+      images: origImages,
+      distributionImages: origDist,
+      priority: c.priority != null ? String(c.priority) : "0",
+      targetAmount: c.targetAmount != null ? String(c.targetAmount) : "",
       goalType: c.goalType || "amount",
-      unitLabel: c.unitLabel || "", unitPrice: String(c.unitPrice || ""), targetUnits: String(c.targetUnits || ""),
+      unitLabel: c.unitLabel || "",
+      unitPrice: c.unitPrice != null ? String(c.unitPrice) : "",
+      targetUnits: c.targetUnits != null ? String(c.targetUnits) : "",
       allowCustomAmount: c.allowCustomAmount !== false,
       branding: {
         name: c.branding?.name || "", logo: c.branding?.logo || "", email: c.branding?.email || "",
@@ -309,9 +479,19 @@ export default function CreateCampaign() {
   };
 
   const saveEdit = async () => {
+    // Validate so a quantity campaign can never be saved with a 0 target (which made it "completed")
+    if (editForm.goalType === "quantity") {
+      if (!editForm.unitLabel?.trim() || !(Number(editForm.unitPrice) >= 1) || !(Number(editForm.targetUnits) >= 1)) {
+        toast.error("Unit label, price per unit and target count are required."); return;
+      }
+    } else if (!(Number(editForm.targetAmount) >= 1)) {
+      toast.error("Target amount is required."); return;
+    }
+    if (!editForm.images?.length) { toast.error("Add at least one image."); return; }
     try {
       await api.put(`/campaign/${editingId}`, {
         ...editForm, adminPassword: adminPw,
+        image: editForm.images[0],
         targetAmount: Number(editForm.targetAmount) || 0,
         unitPrice: Number(editForm.unitPrice) || 0,
         targetUnits: Number(editForm.targetUnits) || 0,
@@ -388,8 +568,9 @@ export default function CreateCampaign() {
             <input type="password" value={adminPw} onChange={(e) => setAdminPw(e.target.value)} placeholder="Enter admin password"
               className="w-full px-3 py-2.5 border border-amber-200 rounded-lg bg-amber-50/50 focus:outline-none focus:ring-2 focus:ring-amber-400 placeholder-amber-300" />
             {authError && <p className="text-red-500 text-sm">{authError}</p>}
-            <button type="submit" className="w-full py-2.5 bg-gradient-to-r from-amber-600 to-orange-600 text-white font-bold rounded-xl hover:from-amber-700 hover:to-orange-700 transition-all shadow-md">
-              Enter Admin Panel
+            <button type="submit" disabled={loggingIn}
+              className="w-full py-2.5 bg-gradient-to-r from-amber-600 to-orange-600 text-white font-bold rounded-xl hover:from-amber-700 hover:to-orange-700 transition-all shadow-md disabled:opacity-60 flex items-center justify-center gap-2">
+              {loggingIn ? <><span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" /> Logging in...</> : "Enter Admin Panel"}
             </button>
           </form>
         </div>
@@ -431,41 +612,37 @@ export default function CreateCampaign() {
               </div>
               <div>
                 <label className="block text-sm font-medium text-amber-800 mb-1">Campaign Images</label>
-                <div className="flex gap-2 items-center">
-                  <label className={`px-4 py-2 rounded-lg border text-sm font-medium cursor-pointer transition-all ${
+                <div className="space-y-2">
+                  <label className={`inline-block px-4 py-2 rounded-lg border text-sm font-medium cursor-pointer transition-all ${
                     uploading ? "bg-amber-100 text-amber-400 border-amber-200" : "bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100"
                   }`}>
                     {uploading ? "Uploading..." : "📷 Upload Images"}
                     <input type="file" accept="image/*" multiple onChange={handleImageUpload} className="hidden" disabled={uploading} />
                   </label>
-                  <span className="text-amber-400 text-xs">or</span>
-                  <input type="url" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)}
-                    placeholder="Paste image URL + press Enter"
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        const url = imageUrl.trim();
-                        if (url && !form.images.includes(url)) {
-                          setForm((f) => ({ ...f, images: [...f.images, url], image: f.images.length === 0 ? url : f.image }));
-                          setImageUrl("");
-                        }
-                      }
-                    }}
-                    className="flex-1 px-3 py-2 border border-amber-200 rounded-lg bg-amber-50/50 focus:outline-none focus:ring-2 focus:ring-amber-400 placeholder-amber-300 text-sm" />
+                  <div className="flex gap-2 items-center">
+                    <input type="url" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)}
+                      placeholder="or paste image URL"
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addImageUrlToForm(); } }}
+                      className="flex-1 min-w-0 px-3 py-2 border border-amber-200 rounded-lg bg-white text-amber-900 focus:outline-none focus:ring-2 focus:ring-amber-400 placeholder-amber-300 text-sm" />
+                    <button type="button" onClick={addImageUrlToForm} disabled={!imageUrl.trim()}
+                      className="px-4 py-2 rounded-lg border border-amber-200 bg-amber-50 text-amber-700 text-sm font-medium hover:bg-amber-100 disabled:opacity-50 flex-shrink-0">Add</button>
+                  </div>
                 </div>
                 {form.images.length > 0 && (
                   <div className="flex gap-2 mt-2 flex-wrap">
                     {form.images.map((img, idx) => (
-                      <div key={idx} className="relative group">
+                      <div key={idx} className="relative">
                         <img src={img} alt={`Image ${idx + 1}`} className="h-20 w-20 rounded-lg object-cover border border-amber-200" />
-                        <button type="button" onClick={() => removeImage(idx)}
-                          className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-red-500 text-white rounded-full text-xs flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">×</button>
+                        <button type="button" onClick={() => removeImage(idx)} aria-label="Remove image"
+                          className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-red-500 text-white rounded-full text-xs flex items-center justify-center shadow">×</button>
                         {idx === 0 && <span className="absolute bottom-0.5 left-0.5 bg-[#D35400] text-white text-[8px] px-1 rounded">Cover</span>}
                       </div>
                     ))}
                   </div>
                 )}
               </div>
+              <DistributionUploader images={form.distributionImages} setImages={(v) => setForm((f) => ({ ...f, distributionImages: v }))}
+                uploadHeaders={headers} onDeleteUrl={deleteCloudImage} />
               <div>
                 <label className="block text-sm font-medium text-amber-800 mb-1">Goal Type</label>
                 <div className="flex gap-2">
@@ -515,6 +692,8 @@ export default function CreateCampaign() {
                     className="w-full px-3 py-2 border border-amber-200 rounded-lg bg-amber-50/50 focus:outline-none focus:ring-2 focus:ring-amber-400 placeholder-amber-300" />
                 </div>
               )}
+
+              <p className="text-xs text-amber-500">New campaigns appear at the top automatically. Use the ▲ ▼ arrows in the list below to reorder.</p>
 
               <details className="rounded-lg border border-amber-100 bg-amber-50/30 p-3">
                 <summary className="text-sm font-medium text-amber-800 cursor-pointer">🏷️ Branding for this campaign <span className="text-amber-400 font-normal">(optional — blank uses the default)</span></summary>
@@ -573,7 +752,7 @@ export default function CreateCampaign() {
             </div>
             <div className="divide-y divide-amber-50">
               {!campaigns.length && <p className="text-amber-400 text-center py-6">No campaigns yet.</p>}
-              {campaigns.map((c) => {
+              {campaigns.map((c, idx) => {
                 const progress = Math.min((c.collectedAmount / c.targetAmount) * 100, 100);
                 const completed = c.collectedAmount >= c.targetAmount;
                 return (
@@ -595,7 +774,13 @@ export default function CreateCampaign() {
                         <p className="text-xs text-amber-600/70 mt-0.5">₹{c.collectedAmount.toLocaleString("en-IN")} / ₹{c.targetAmount.toLocaleString("en-IN")}</p>
                       </div>
                     </div>
-                    <div className="flex gap-2 mt-3 ml-20 flex-wrap">
+                    <div className="flex gap-2 mt-3 sm:ml-20 flex-wrap items-center">
+                      <div className="flex gap-1 mr-1">
+                        <button onClick={() => moveCampaign(c._id, "up")} disabled={idx === 0} aria-label="Move up"
+                          className="w-7 h-7 flex items-center justify-center text-xs rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed">▲</button>
+                        <button onClick={() => moveCampaign(c._id, "down")} disabled={idx === campaigns.length - 1} aria-label="Move down"
+                          className="w-7 h-7 flex items-center justify-center text-xs rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed">▼</button>
+                      </div>
                       <button onClick={() => loadDonors(c._id)} className="px-3 py-1.5 text-xs font-medium rounded-lg border border-teal-300 text-teal-700 hover:bg-teal-50 transition">{viewDonorsId === c._id ? "▲ Hide Donors" : "👥 View Donors"}</button>
                       <button onClick={() => downloadDonors(c._id)} className="px-3 py-1.5 text-xs font-medium rounded-lg border border-blue-300 text-blue-700 hover:bg-blue-50 transition">📥 Donors CSV</button>
                       <button onClick={() => startEdit(c)} className="px-3 py-1.5 text-xs font-medium rounded-lg border border-indigo-300 text-indigo-700 hover:bg-indigo-50 transition">✏️ Edit</button>
@@ -618,22 +803,24 @@ export default function CreateCampaign() {
                       <div className="mt-3 sm:ml-20 p-3 bg-teal-50 rounded-xl border border-teal-200 space-y-2">
                         {!viewDonorsList.length && <p className="text-teal-600 text-sm text-center py-2">No donors yet.</p>}
                         {viewDonorsList.map((d) => (
-                          <div key={d._id} className="flex items-center gap-3 bg-white rounded-lg p-2 border border-teal-100">
-                            {d.photoUrl ? (
-                              <img src={d.photoUrl} alt={d.donorName} className="w-10 h-10 rounded-full object-cover flex-shrink-0" />
-                            ) : (
-                              <div className="w-10 h-10 rounded-full bg-teal-100 flex items-center justify-center text-teal-500 text-lg flex-shrink-0">👤</div>
-                            )}
-                            <div className="flex-1 min-w-0">
-                              <p className="text-sm font-medium text-gray-800 truncate">{d.donorName}</p>
-                              <p className="text-xs text-gray-500">₹{d.amount.toLocaleString("en-IN")}{d.units ? ` · ${Math.round(d.units).toLocaleString("en-IN")} units` : ""}</p>
+                          <div key={d._id} className="flex flex-col sm:flex-row sm:items-center gap-2 bg-white rounded-lg p-2 border border-teal-100">
+                            <div className="flex items-center gap-3 min-w-0 sm:flex-1">
+                              {d.photoUrl ? (
+                                <img src={d.photoUrl} alt={d.donorName} className="w-10 h-10 rounded-full object-cover flex-shrink-0" />
+                              ) : (
+                                <div className="w-10 h-10 rounded-full bg-teal-100 flex items-center justify-center text-teal-500 text-lg flex-shrink-0">👤</div>
+                              )}
+                              <div className="min-w-0">
+                                <p className="text-sm font-medium text-gray-800 truncate">{d.donorName}</p>
+                                <p className="text-xs text-gray-500">₹{d.amount.toLocaleString("en-IN")}{d.units ? ` · ${Math.round(d.units).toLocaleString("en-IN")} units` : ""}</p>
+                              </div>
                             </div>
-                            <div className="flex gap-2 items-center flex-shrink-0 flex-wrap justify-end">
-                              <label className="text-xs text-teal-700 font-medium cursor-pointer hover:underline">
-                                {d.photoUrl ? "Replace" : "📷 Add photo"}
-                                <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadDonationPhoto(d._id, e.target.files?.[0], c._id)} />
+                            <div className="flex gap-3 items-center flex-wrap sm:justify-end pl-[52px] sm:pl-0">
+                              <label className={`text-xs font-medium inline-flex items-center gap-1 ${photoBusyId === d._id ? "text-teal-400" : "text-teal-700 cursor-pointer hover:underline"}`}>
+                                {photoBusyId === d._id ? <><span className="w-3 h-3 border-2 border-teal-300 border-t-teal-600 rounded-full animate-spin" /> Uploading...</> : (d.photoUrl ? "Replace" : "📷 Add photo")}
+                                <input type="file" accept="image/*" className="hidden" disabled={photoBusyId === d._id} onChange={(e) => uploadDonationPhoto(d._id, e.target.files?.[0], c._id)} />
                               </label>
-                              {d.photoUrl && <button onClick={() => removeDonationPhoto(d._id, c._id)} className="text-xs text-red-500 hover:underline">Remove</button>}
+                              {d.photoUrl && photoBusyId !== d._id && <button onClick={() => removeDonationPhoto(d._id, c._id)} className="text-xs text-red-500 hover:underline">Remove</button>}
                               <button onClick={() => deleteDonation(d._id)} className="text-xs text-red-500 hover:underline">Delete</button>
                             </div>
                           </div>
@@ -643,13 +830,40 @@ export default function CreateCampaign() {
 
                     {/* Inline Edit Form */}
                     {editingId === c._id && (
-                      <div className="mt-3 ml-20 p-4 bg-indigo-50 rounded-xl border border-indigo-200 space-y-2">
+                      <div className="mt-3 sm:ml-20 p-3 sm:p-4 bg-indigo-50 rounded-xl border border-indigo-200 space-y-2.5">
                         <input type="text" value={editForm.title} onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
                           placeholder="Title" className="w-full px-3 py-2 text-sm border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400" />
                         <textarea rows={2} value={editForm.description} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
                           placeholder="Description" className="w-full px-3 py-2 text-sm border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400" />
-                        <input type="url" value={editForm.image} onChange={(e) => setEditForm({ ...editForm, image: e.target.value })}
-                          placeholder="Image URL" className="w-full px-3 py-2 text-sm border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+                        <div>
+                          <label className="block text-sm font-medium text-indigo-700 mb-1">Campaign Images</label>
+                          <label className={`inline-block px-4 py-2 rounded-lg border text-sm font-medium cursor-pointer transition-all ${uploading ? "bg-indigo-100 text-indigo-400 border-indigo-200" : "bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100"}`}>
+                            {uploading ? "Uploading..." : "📷 Upload"}
+                            <input type="file" accept="image/*" multiple className="hidden" disabled={uploading} onChange={handleEditImageUpload} />
+                          </label>
+                          <div className="flex gap-2 items-center mt-2">
+                            <input type="url" value={editImageUrl} onChange={(e) => setEditImageUrl(e.target.value)}
+                              placeholder="or paste image URL"
+                              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addEditImageUrl(); } }}
+                              className="flex-1 min-w-0 px-3 py-2 text-sm border border-indigo-200 rounded-lg bg-white text-indigo-900 focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+                            <button type="button" onClick={addEditImageUrl} disabled={!editImageUrl.trim()}
+                              className="px-4 py-2 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 text-sm font-medium hover:bg-indigo-100 disabled:opacity-50 flex-shrink-0">Add</button>
+                          </div>
+                          {(editForm.images || []).length > 0 && (
+                            <div className="flex gap-2 mt-2 flex-wrap">
+                              {editForm.images.map((img, idx) => (
+                                <div key={idx} className="relative">
+                                  <img src={img} alt={`Image ${idx + 1}`} className="h-16 w-16 rounded-lg object-cover border border-indigo-200" />
+                                  <button type="button" onClick={() => removeEditImage(idx)} aria-label="Remove image"
+                                    className="absolute -top-1.5 -right-1.5 w-5 h-5 bg-red-500 text-white rounded-full text-xs flex items-center justify-center shadow">×</button>
+                                  {idx === 0 && <span className="absolute bottom-0.5 left-0.5 bg-[#D35400] text-white text-[8px] px-1 rounded">Cover</span>}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <DistributionUploader images={editForm.distributionImages || []} setImages={(v) => setEditForm((f) => ({ ...f, distributionImages: v }))}
+                          uploadHeaders={headers} onDeleteUrl={(u) => { if (!editOriginalDistImages.some((x) => (x.url || x) === u)) deleteCloudImage(u); }} />
                         <div className="flex gap-2">
                           <button type="button" onClick={() => setEditForm({ ...editForm, goalType: "amount" })}
                             className={`flex-1 py-1.5 rounded-lg text-xs font-semibold border ${editForm.goalType === "amount" ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-indigo-600 border-indigo-200"}`}>₹ Amount</button>
@@ -657,7 +871,7 @@ export default function CreateCampaign() {
                             className={`flex-1 py-1.5 rounded-lg text-xs font-semibold border ${editForm.goalType === "quantity" ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-indigo-600 border-indigo-200"}`}># Quantity</button>
                         </div>
                         {editForm.goalType === "quantity" ? (
-                          <div className="grid grid-cols-3 gap-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             <input type="text" value={editForm.unitLabel} onChange={(e) => setEditForm({ ...editForm, unitLabel: e.target.value })}
                               placeholder="Unit" className="px-2 py-2 text-sm border border-indigo-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400" />
                             <input type="number" min="1" value={editForm.unitPrice} onChange={(e) => setEditForm({ ...editForm, unitPrice: e.target.value })}
@@ -922,11 +1136,11 @@ export default function CreateCampaign() {
                       </div>
                     </div>
                     <div className="flex gap-2 flex-wrap items-center">
-                      <label className="text-xs text-amber-700 font-medium cursor-pointer hover:underline">
-                        {d.photoUrl ? "Replace photo" : "📷 Add photo"}
-                        <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadDonationPhoto(d._id, e.target.files?.[0])} />
+                      <label className={`text-xs font-medium inline-flex items-center gap-1 ${photoBusyId === d._id ? "text-amber-400" : "text-amber-700 cursor-pointer hover:underline"}`}>
+                        {photoBusyId === d._id ? <><span className="w-3 h-3 border-2 border-amber-300 border-t-amber-600 rounded-full animate-spin" /> Uploading...</> : (d.photoUrl ? "Replace photo" : "📷 Add photo")}
+                        <input type="file" accept="image/*" className="hidden" disabled={photoBusyId === d._id} onChange={(e) => uploadDonationPhoto(d._id, e.target.files?.[0])} />
                       </label>
-                      {d.photoUrl && <button onClick={() => removeDonationPhoto(d._id)} className="text-xs text-red-500 hover:underline">Remove</button>}
+                      {d.photoUrl && photoBusyId !== d._id && <button onClick={() => removeDonationPhoto(d._id)} className="text-xs text-red-500 hover:underline">Remove</button>}
                       <button onClick={() => approveDonation(d._id)}
                         className="px-3 py-1.5 text-xs font-medium rounded-lg bg-green-500 text-white hover:bg-green-600 transition">✅ Approve</button>
                       <button onClick={() => rejectDonation(d._id)}
@@ -1098,12 +1312,12 @@ export default function CreateCampaign() {
         <div className="space-y-6">
           {/* Stats Cards */}
           <div className="grid grid-cols-2 gap-4">
-            <div className="bg-white rounded-2xl p-5 border border-amber-100 text-center shadow-sm">
-              <p className="text-3xl font-bold text-amber-800">₹{analytics.total.totalAmount.toLocaleString("en-IN")}</p>
+            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-amber-100 text-center shadow-sm">
+              <p className="text-xl sm:text-3xl font-bold text-amber-800 break-words">₹{analytics.total.totalAmount.toLocaleString("en-IN")}</p>
               <p className="text-xs text-amber-500 mt-1 uppercase tracking-wider">Total Collected</p>
             </div>
-            <div className="bg-white rounded-2xl p-5 border border-amber-100 text-center shadow-sm">
-              <p className="text-3xl font-bold text-amber-800">{analytics.total.totalDonors}</p>
+            <div className="bg-white rounded-2xl p-4 sm:p-5 border border-amber-100 text-center shadow-sm">
+              <p className="text-xl sm:text-3xl font-bold text-amber-800 break-words">{analytics.total.totalDonors}</p>
               <p className="text-xs text-amber-500 mt-1 uppercase tracking-wider">Total Donations</p>
             </div>
           </div>

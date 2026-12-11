@@ -17,6 +17,7 @@ export default function CampaignDetail({ id, onBack }) {
   const [qty, setQty] = useState("");
   const [unitsToRecord, setUnitsToRecord] = useState(0);
   const [photoUrl, setPhotoUrl] = useState("");
+  const [photoToken, setPhotoToken] = useState("");
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
@@ -25,6 +26,7 @@ export default function CampaignDetail({ id, onBack }) {
   const [upiDetails, setUpiDetails] = useState({ upiId: "", qrImage: "", whatsappNo: "" });
   const [showQr, setShowQr] = useState(false);
   const [slideIndex, setSlideIndex] = useState(0);
+  const [distSlide, setDistSlide] = useState(0);
   const touchStart = { current: 0 };
   const mouseStart = { current: 0, dragging: false };
 
@@ -47,6 +49,15 @@ export default function CampaignDetail({ id, onBack }) {
     return () => clearInterval(timer);
   }, [campaign]);
 
+  // Auto-rotate the distribution-photos slideshow
+  useEffect(() => {
+    if (!campaign || campaign === "not_found") return;
+    const n = campaign.distributionImages?.length || 0;
+    if (n <= 1) return;
+    const timer = setInterval(() => setDistSlide((i) => (i + 1) % n), 4000);
+    return () => clearInterval(timer);
+  }, [campaign]);
+
   // Make the page (nav/footer/messages) render with this campaign's brand
   useEffect(() => {
     if (campaign && campaign !== "not_found") {
@@ -64,8 +75,16 @@ export default function CampaignDetail({ id, onBack }) {
       fd.append("image", file);
       const { data } = await api.post("/upload", fd, { headers: { "Content-Type": "multipart/form-data" } });
       setPhotoUrl(data.url);
+      setPhotoToken(data.deleteToken || "");
     } catch { toast.error("Photo upload failed."); }
     finally { setUploadingPhoto(false); e.target.value = ""; }
+  };
+
+  // Remove a just-uploaded photo (before the donation is submitted) and delete it from Cloudinary
+  const removePhoto = async () => {
+    const url = photoUrl, token = photoToken;
+    setPhotoUrl(""); setPhotoToken("");
+    if (url && token) { try { await api.post("/delete-upload", { url, deleteToken: token }); } catch { /* ignore */ } }
   };
 
   const handleDonate = async () => {
@@ -142,6 +161,8 @@ export default function CampaignDetail({ id, onBack }) {
   const isQty = campaign.goalType === "quantity";
   const unit = campaign.unitLabel || "units";
   const unitPrice = campaign.unitPrice || 0;
+  // Distinct donation amounts (donors already sorted desc) → medal by amount, so equal amounts get the same tag
+  const donorAmounts = [...new Set(donors.map((x) => x.amount))];
   const progress = isQty
     ? Math.min(((campaign.collectedUnits || 0) / (campaign.targetUnits || 1)) * 100, 100)
     : Math.min((campaign.collectedAmount / campaign.targetAmount) * 100, 100);
@@ -339,7 +360,7 @@ export default function CampaignDetail({ id, onBack }) {
                   {photoUrl ? (
                     <div className="flex items-center gap-3">
                       <img src={photoUrl} alt="Your photo" className="w-14 h-14 rounded-full object-cover border border-[#E8DCCF]" />
-                      <button onClick={() => setPhotoUrl("")} className="text-xs text-red-500 hover:underline">Remove</button>
+                      <button onClick={removePhoto} className="text-xs text-red-500 hover:underline">Remove</button>
                     </div>
                   ) : (
                     <label className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl border text-sm font-medium cursor-pointer transition-all ${uploadingPhoto ? "bg-[#FDF2E9] text-[#BDC3C7] border-[#E8DCCF]" : "border-[#E8DCCF] text-[#D35400] hover:bg-[#FDF2E9]"}`}>
@@ -403,13 +424,53 @@ export default function CampaignDetail({ id, onBack }) {
           </div>
         </div>
 
+        {/* Distribution / Seva-in-action slideshow (crossfade, with captions) */}
+        {campaign.distributionImages?.length > 0 && (() => {
+          const items = campaign.distributionImages.map((d) => (typeof d === "string" ? { url: d, caption: "" } : d));
+          const cur = distSlide % items.length;
+          return (
+            <div className="bg-white rounded-3xl shadow-xl p-5 sm:p-6 border border-[#E8DCCF]">
+              <h2 className="font-serif font-bold text-[#17202A] mb-3 flex items-center gap-2 text-lg tracking-wide">📸 Seva in Action</h2>
+              <div className="relative h-56 sm:h-72 rounded-2xl overflow-hidden bg-black">
+                {items.map((it, idx) => (
+                  <img key={idx} src={it.url} alt={it.caption || "Distribution"}
+                    className={`absolute inset-0 w-full h-full object-contain transition-opacity duration-700 ease-in-out ${idx === cur ? "opacity-100" : "opacity-0"}`}
+                    onError={(e) => { e.target.src = "https://placehold.co/800x400/FDF2E9/D35400?text=🙏"; }} />
+                ))}
+                {items[cur].caption && (
+                  <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-4 pt-10 pb-7 z-10 pointer-events-none">
+                    <p className="text-white text-sm font-medium flex items-center gap-1.5">📍 {items[cur].caption}</p>
+                  </div>
+                )}
+                {items.length > 1 && (
+                  <>
+                    <button onClick={() => setDistSlide((i) => (i - 1 + items.length) % items.length)} aria-label="Previous"
+                      className="absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/40 text-white flex items-center justify-center hover:bg-black/60 z-20">‹</button>
+                    <button onClick={() => setDistSlide((i) => (i + 1) % items.length)} aria-label="Next"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/40 text-white flex items-center justify-center hover:bg-black/60 z-20">›</button>
+                    <span className="absolute top-3 right-3 bg-black/40 backdrop-blur-sm text-white text-xs font-medium px-2.5 py-1 rounded-full z-20">{cur + 1} / {items.length}</span>
+                    <div className="absolute bottom-2 left-0 right-0 flex justify-center gap-1.5 z-20">
+                      {items.map((_, idx) => (
+                        <button key={idx} onClick={() => setDistSlide(idx)} aria-label={`Slide ${idx + 1}`}
+                          className={`h-2 rounded-full transition-all ${idx === cur ? "bg-white w-4" : "bg-white/50 w-2"}`} />
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+              <p className="text-xs text-[#5D6D7E] mt-3 text-center">Glimpses of the seva made possible by generous donors like you. 🙏</p>
+            </div>
+          );
+        })()}
+
         {/* Top Donors */}
         {donors.length > 0 && (
           <div className="bg-white rounded-3xl shadow-xl p-6 border border-[#E8DCCF]">
             <h2 className="font-serif font-bold text-[#17202A] mb-4 flex items-center gap-2 text-lg tracking-wide">🏆 Top Donors</h2>
             <div className="grid grid-cols-3 sm:grid-cols-4 gap-4">
               {donors.map((d, i) => {
-                const medal = i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : null;
+                const rank = donorAmounts.indexOf(d.amount);
+                const medal = rank === 0 ? "🥇" : rank === 1 ? "🥈" : rank === 2 ? "🥉" : null;
                 return (
                   <div key={d.donorName} className="flex flex-col items-center text-center gap-1.5">
                     <div className="relative">

@@ -6,10 +6,21 @@ const Settings = require("../models/Settings");
 const { upload, uploadToCloudinary, deleteFromCloudinary, deleteManyFromCloudinary } = require("../utils/cloudinary");
 const { sanitizeBranding, getDefaultBrand, resolveBrand } = require("../utils/brand");
 
+// Normalize distribution images into [{ url, caption }]; tolerant of legacy string entries
+function sanitizeDist(arr) {
+  if (!Array.isArray(arr)) return [];
+  return arr
+    .map((d) => (typeof d === "string"
+      ? { url: d, caption: "" }
+      : { url: String(d?.url || ""), caption: typeof d?.caption === "string" ? d.caption.slice(0, 200) : "" }))
+    .filter((d) => d.url);
+}
+const distUrls = (arr) => (arr || []).map((d) => (typeof d === "string" ? d : d?.url)).filter(Boolean);
+
 // Get all visible campaigns (public) with donor counts
 router.get("/campaigns", async (req, res) => {
   try {
-    const campaigns = await Campaign.find({ hidden: { $ne: true } }).sort({ createdAt: -1 }).lean();
+    const campaigns = await Campaign.find({ hidden: { $ne: true } }).sort({ priority: -1, createdAt: -1 }).lean();
 
     // Get donor counts for each campaign
     const donorCounts = await Donation.aggregate([
@@ -32,7 +43,7 @@ router.get("/admin/campaigns", async (req, res) => {
     if (req.headers["x-admin-password"] !== process.env.ADMIN_PASSWORD) {
       return res.status(401).json({ error: "Unauthorized." });
     }
-    const campaigns = await Campaign.find().sort({ createdAt: -1 });
+    const campaigns = await Campaign.find().sort({ priority: -1, createdAt: -1 });
     res.json(campaigns);
   } catch (err) {
     res.status(500).json({ error: "Something went wrong." });
@@ -60,8 +71,12 @@ router.post("/campaign", async (req, res) => {
     }
 
     const goalType = req.body.goalType === "quantity" ? "quantity" : "amount";
+    // New campaigns automatically go to the top (highest priority + 1)
+    const top = await Campaign.findOne().sort({ priority: -1 }).select("priority").lean();
     const doc = {
       title, description, image, images: images || [],
+      distributionImages: sanitizeDist(req.body.distributionImages),
+      priority: (top?.priority || 0) + 1,
       shareMessage: req.body.shareMessage || "",
       goalType,
       allowCustomAmount: req.body.allowCustomAmount !== false,
@@ -119,7 +134,7 @@ router.delete("/campaign/:id", async (req, res) => {
     const campaign = await Campaign.findByIdAndDelete(req.params.id);
     if (!campaign) return res.status(404).json({ error: "Campaign not found" });
 
-    deleteManyFromCloudinary([campaign.image, ...(campaign.images || []), campaign.branding?.logo]);
+    deleteManyFromCloudinary([campaign.image, ...(campaign.images || []), ...distUrls(campaign.distributionImages), campaign.branding?.logo]);
     res.json({ message: "Campaign deleted." });
   } catch (err) {
     res.status(500).json({ error: "Something went wrong." });
@@ -139,6 +154,8 @@ router.put("/campaign/:id", async (req, res) => {
     if (description) updates.description = description;
     if (image) updates.image = image;
     if (images) updates.images = images;
+    if (req.body.distributionImages !== undefined) updates.distributionImages = sanitizeDist(req.body.distributionImages);
+    if (req.body.priority !== undefined) updates.priority = Number(req.body.priority) || 0;
     if (req.body.shareMessage !== undefined) updates.shareMessage = req.body.shareMessage;
     if (req.body.branding !== undefined) updates.branding = sanitizeBranding(req.body.branding);
     if (req.body.allowCustomAmount !== undefined) updates.allowCustomAmount = req.body.allowCustomAmount !== false;
@@ -170,6 +187,9 @@ router.put("/campaign/:id", async (req, res) => {
     const oldLogo = old.branding?.logo;
     const newLogo = campaign.branding?.logo;
     if (oldLogo && oldLogo !== newLogo) removed.push(oldLogo);
+    // Distribution images removed by this edit
+    const newDistUrls = distUrls(campaign.distributionImages);
+    distUrls(old.distributionImages).forEach((u) => { if (!newDistUrls.includes(u)) removed.push(u); });
     deleteManyFromCloudinary(removed);
 
     res.json(campaign);
@@ -205,6 +225,21 @@ router.post("/admin/upload", upload.single("image"), async (req, res) => {
     if (!req.file) return res.status(400).json({ error: "No image provided." });
     const url = await uploadToCloudinary(req.file.buffer);
     res.json({ url });
+  } catch (err) {
+    res.status(500).json({ error: "Something went wrong." });
+  }
+});
+
+// Delete a single uploaded image from Cloudinary (admin only).
+// Safe by design: deleteFromCloudinary only touches assets in our own "iskcon-campaigns/" folder,
+// so pasted external URLs are ignored.
+router.post("/admin/delete-image", async (req, res) => {
+  try {
+    if (req.headers["x-admin-password"] !== process.env.ADMIN_PASSWORD) {
+      return res.status(401).json({ error: "Unauthorized." });
+    }
+    await deleteFromCloudinary(req.body.url);
+    res.json({ message: "ok" });
   } catch (err) {
     res.status(500).json({ error: "Something went wrong." });
   }
@@ -512,6 +547,24 @@ router.post("/admin/settings/brand-default", async (req, res) => {
     await Settings.findOneAndUpdate({ key: "brandDefault" }, { value }, { upsert: true });
     if (oldLogo && oldLogo !== value.logo) deleteFromCloudinary(oldLogo);
     res.json({ message: "Default brand updated.", brand: value });
+  } catch (err) {
+    res.status(500).json({ error: "Something went wrong." });
+  }
+});
+
+// Reorder campaigns (admin) — receives ids top-to-bottom and assigns descending priorities
+router.post("/admin/campaigns/reorder", async (req, res) => {
+  try {
+    if (req.headers["x-admin-password"] !== process.env.ADMIN_PASSWORD) {
+      return res.status(401).json({ error: "Unauthorized." });
+    }
+    const ids = Array.isArray(req.body.ids) ? req.body.ids : [];
+    if (!ids.length) return res.status(400).json({ error: "No order provided." });
+    const n = ids.length;
+    await Campaign.bulkWrite(ids.map((id, i) => ({
+      updateOne: { filter: { _id: id }, update: { $set: { priority: n - i } } },
+    })));
+    res.json({ message: "Reordered." });
   } catch (err) {
     res.status(500).json({ error: "Something went wrong." });
   }
