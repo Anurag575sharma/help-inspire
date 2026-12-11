@@ -102,6 +102,8 @@ export default function CreateCampaign() {
   const [editImageUrl, setEditImageUrl] = useState("");
   const [editOriginalImages, setEditOriginalImages] = useState([]);
   const [editOriginalDistImages, setEditOriginalDistImages] = useState([]);
+  const [editOriginalBrandLogo, setEditOriginalBrandLogo] = useState("");
+  const [brandDefaultOriginalLogo, setBrandDefaultOriginalLogo] = useState("");
   const [editAmountId, setEditAmountId] = useState(null);
   const [editAmountVal, setEditAmountVal] = useState("");
   const [viewDonorsId, setViewDonorsId] = useState(null);
@@ -218,7 +220,7 @@ export default function CreateCampaign() {
   };
 
   const fetchBrandDefault = () => {
-    api.get("/settings/brand-default").then(({ data }) => setBrandDefault({ ...emptyBranding, ...data })).catch(() => {});
+    api.get("/settings/brand-default").then(({ data }) => { setBrandDefault({ ...emptyBranding, ...data }); setBrandDefaultOriginalLogo(data.logo || ""); }).catch(() => {});
   };
 
   const saveBrandDefault = async () => {
@@ -460,6 +462,7 @@ export default function CreateCampaign() {
     const origDist = c.distributionImages?.length ? [...c.distributionImages] : [];
     setEditOriginalImages(origImages);
     setEditOriginalDistImages(origDist);
+    setEditOriginalBrandLogo(c.branding?.logo || "");
     setEditForm({
       title: c.title, description: c.description, image: c.image,
       images: origImages,
@@ -722,7 +725,12 @@ export default function CreateCampaign() {
                             📷 Upload logo
                             <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadLogo(e.target.files?.[0], (url) => setForm((f) => ({ ...f, branding: { ...f.branding, logo: url } })))} />
                           </label>
-                          {form.branding.logo && <img src={form.branding.logo} alt="logo" className="h-8 w-8 object-contain rounded border border-amber-200" />}
+                          {form.branding.logo && (
+                            <>
+                              <img src={form.branding.logo} alt="logo" className="h-8 w-8 object-contain rounded border border-amber-200" />
+                              <button type="button" onClick={() => { const old = form.branding.logo; setForm((f) => ({ ...f, branding: { ...f.branding, logo: "" } })); deleteCloudImage(old); }} className="text-xs text-red-500 hover:underline">Remove</button>
+                            </>
+                          )}
                         </div>
                       )}
                     </div>
@@ -905,7 +913,12 @@ export default function CreateCampaign() {
                                   📷 Upload logo
                                   <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadLogo(e.target.files?.[0], (url) => setEditForm((f) => ({ ...f, branding: { ...f.branding, logo: url } })))} />
                                 </label>
-                                {editForm.branding?.logo && <img src={editForm.branding.logo} alt="logo" className="h-8 w-8 object-contain rounded border border-indigo-200" />}
+                                {editForm.branding?.logo && (
+                                  <>
+                                    <img src={editForm.branding.logo} alt="logo" className="h-8 w-8 object-contain rounded border border-indigo-200" />
+                                    <button type="button" onClick={() => { const old = editForm.branding.logo; setEditForm((f) => ({ ...f, branding: { ...f.branding, logo: "" } })); if (old && old !== editOriginalBrandLogo) deleteCloudImage(old); }} className="text-xs text-red-500 hover:underline">Remove</button>
+                                  </>
+                                )}
                               </div>
                             )}
                           </div>
@@ -953,7 +966,12 @@ export default function CreateCampaign() {
                           📷 Upload logo
                           <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadLogo(e.target.files?.[0], (url) => setBrandDefault((b) => ({ ...b, logo: url })))} />
                         </label>
-                        {brandDefault.logo && <img src={brandDefault.logo} alt="logo" className="h-8 w-8 object-contain rounded border border-amber-200" />}
+                        {brandDefault.logo && (
+                          <>
+                            <img src={brandDefault.logo} alt="logo" className="h-8 w-8 object-contain rounded border border-amber-200" />
+                            <button type="button" onClick={() => { const old = brandDefault.logo; setBrandDefault((b) => ({ ...b, logo: "" })); if (old && old !== brandDefaultOriginalLogo) deleteCloudImage(old); }} className="text-xs text-red-500 hover:underline">Remove</button>
+                          </>
+                        )}
                       </div>
                     )}
                   </div>
