@@ -87,8 +87,10 @@ router.post("/campaign", async (req, res) => {
       shareMessage: req.body.shareMessage || "",
       goalType,
       allowCustomAmount: req.body.allowCustomAmount !== false,
+      allowAnonymous: req.body.allowAnonymous === true,
       branding: sanitizeBranding(req.body.branding),
       upi: sanitizeUpi(req.body.upi),
+      presets: Array.isArray(req.body.presets) ? req.body.presets.map(Number).filter((n) => n > 0) : [],
     };
 
     if (goalType === "quantity") {
@@ -167,7 +169,9 @@ router.put("/campaign/:id", async (req, res) => {
     if (req.body.shareMessage !== undefined) updates.shareMessage = req.body.shareMessage;
     if (req.body.branding !== undefined) updates.branding = sanitizeBranding(req.body.branding);
     if (req.body.upi !== undefined) updates.upi = sanitizeUpi(req.body.upi);
+    if (req.body.presets !== undefined) updates.presets = Array.isArray(req.body.presets) ? req.body.presets.map(Number).filter((n) => n > 0) : [];
     if (req.body.allowCustomAmount !== undefined) updates.allowCustomAmount = req.body.allowCustomAmount !== false;
+    if (req.body.allowAnonymous !== undefined) updates.allowAnonymous = req.body.allowAnonymous === true;
 
     if (req.body.goalType === "quantity") {
       const unitPrice = Number(req.body.unitPrice) || 0;
@@ -402,6 +406,7 @@ router.post("/admin/manual-donation", async (req, res) => {
       campaignId,
       donorName: donorName.replace(/<[^>]*>/g, "").trim(),
       donorEmail: donorEmail || "",
+      donorPhone: typeof req.body.donorPhone === "string" ? req.body.donorPhone.trim() : "",
       amount: Number(amount),
       units,
       photoUrl: typeof req.body.photoUrl === "string" ? req.body.photoUrl : "",

@@ -98,24 +98,12 @@ function UpiOverride({ upi, setUpi, uploadHeaders, onDeleteQr, theme = "amber" }
   const removeQr = () => { const old = u.qrImage; setUpi({ ...u, qrImage: "" }); if (onDeleteQr) onDeleteQr(old); };
   return (
     <details className={`rounded-lg border ${t.b} ${t.bg} bg-opacity-30 p-3`}>
-      <summary className={`text-sm font-medium ${t.tx} cursor-pointer`}>📱 Campaign QR / UPI <span className={`${t.dim} font-normal`}>(optional — blank uses the global UPI settings)</span></summary>
+      <summary className={`text-sm font-medium ${t.tx} cursor-pointer`}>📱 Campaign UPI <span className={`${t.dim} font-normal`}>(optional — blank uses the global UPI settings)</span></summary>
       <div className="mt-3 space-y-2">
         <input type="text" value={u.upiId} onChange={(e) => setUpi({ ...u, upiId: e.target.value })} placeholder="UPI ID (e.g. name@bank)"
           className={`w-full px-3 py-2 border ${t.b} rounded-lg bg-white ${t.input} focus:outline-none focus:ring-2 ${t.ring} text-sm`} />
         <input type="text" value={u.whatsappNo} onChange={(e) => setUpi({ ...u, whatsappNo: e.target.value })} placeholder="WhatsApp number with country code (e.g. 9176...)"
           className={`w-full px-3 py-2 border ${t.b} rounded-lg bg-white ${t.input} focus:outline-none focus:ring-2 ${t.ring} text-sm`} />
-        <div className="flex items-center gap-2">
-          <label className={`inline-block px-4 py-2 rounded-lg border text-sm font-medium cursor-pointer ${uploading ? `${t.bg} ${t.dim} ${t.b}` : `${t.bg} ${t.tx} ${t.b} ${t.bgH}`}`}>
-            {uploading ? "Uploading..." : "📷 Upload QR"}
-            <input type="file" accept="image/*" className="hidden" disabled={uploading} onChange={uploadQr} />
-          </label>
-          {u.qrImage && (
-            <>
-              <img src={u.qrImage} alt="QR" className={`h-12 w-12 object-contain rounded border ${t.b}`} />
-              <button type="button" onClick={removeQr} className="text-xs text-red-500 hover:underline">Remove</button>
-            </>
-          )}
-        </div>
       </div>
     </details>
   );
@@ -129,6 +117,8 @@ export default function CreateCampaign() {
     goalType: "amount", unitLabel: "", unitPrice: "", targetUnits: "", allowCustomAmount: true,
     branding: { ...emptyBranding },
     upi: { upiId: "", qrImage: "", whatsappNo: "" },
+    presets: "",
+    allowAnonymous: false,
   };
   const [form, setForm] = useState({ ...emptyForm });
   const [imageUrl, setImageUrl] = useState("");
@@ -177,6 +167,8 @@ export default function CreateCampaign() {
 
   const update = (key, val) => setForm((f) => ({ ...f, [key]: val }));
   const headers = { "x-admin-password": adminPw };
+  // Parse a comma-separated preset string ("1, 5, 11") into a clean positive-number array
+  const parsePresets = (s) => String(s || "").split(",").map((x) => Number(x.trim())).filter((n) => n > 0);
 
   const fetchCampaigns = () => {
     api.get("/admin/campaigns", { headers }).then(({ data }) => setCampaigns(data));
@@ -471,6 +463,7 @@ export default function CreateCampaign() {
         targetAmount: Number(form.targetAmount) || 0,
         unitPrice: Number(form.unitPrice) || 0,
         targetUnits: Number(form.targetUnits) || 0,
+        presets: parsePresets(form.presets),
       });
       setForm({ ...emptyForm, branding: { ...emptyBranding } });
       setImageUrl("");
@@ -528,6 +521,8 @@ export default function CreateCampaign() {
         phone: c.branding?.phone || "", address: c.branding?.address || "",
       },
       upi: { upiId: c.upi?.upiId || "", qrImage: c.upi?.qrImage || "", whatsappNo: c.upi?.whatsappNo || "" },
+      presets: (c.presets || []).join(", "),
+      allowAnonymous: c.allowAnonymous === true,
     });
   };
 
@@ -548,6 +543,7 @@ export default function CreateCampaign() {
         targetAmount: Number(editForm.targetAmount) || 0,
         unitPrice: Number(editForm.unitPrice) || 0,
         targetUnits: Number(editForm.targetUnits) || 0,
+        presets: parsePresets(editForm.presets),
       });
       setEditingId(null);
       fetchCampaigns();
@@ -587,8 +583,8 @@ export default function CreateCampaign() {
       const { data } = await api.get(`/admin/donors/${campaignId}`, { headers });
       const { campaign, donors } = data;
       if (!donors.length) { toast.info("No donors for this campaign."); return; }
-      const csvHeaders = ["S.No", "Donor Name", "Email", "Amount (₹)", "Units", "Photo", "Payment ID", "Order ID", "Date"];
-      const rows = donors.map((d, i) => [i + 1, d.donorName, d.donorEmail || "", d.amount, d.units || 0, d.photoUrl || "", d.paymentId || "", d.orderId, new Date(d.createdAt).toLocaleDateString("en-IN")]);
+      const csvHeaders = ["S.No", "Donor Name", "Phone", "Email", "Amount (₹)", "Units", "Photo", "Payment ID", "Order ID", "Date"];
+      const rows = donors.map((d, i) => [i + 1, d.donorName, d.donorPhone || "", d.donorEmail || "", d.amount, d.units || 0, d.photoUrl || "", d.paymentId || "", d.orderId, new Date(d.createdAt).toLocaleDateString("en-IN")]);
       const csv = [csvHeaders, ...rows].map((r) => r.map((c) => `"${c}"`).join(",")).join("\n");
       const blob = new Blob([csv], { type: "text/csv" });
       const url = URL.createObjectURL(blob);
@@ -694,6 +690,19 @@ export default function CreateCampaign() {
                   </div>
                 )}
               </div>
+              <div>
+                <label className="block text-sm font-medium text-amber-800 mb-1">Quick-donate presets <span className="text-amber-400 font-normal">(comma-separated; blank = defaults)</span></label>
+                <input type="text" value={form.presets} onChange={(e) => update("presets", e.target.value)}
+                  placeholder={form.goalType === "quantity" ? `e.g. 1, 5, 11, 21 (number of ${form.unitLabel || "units"})` : "e.g. 101, 501, 1001, 2501 (₹)"}
+                  className="w-full px-3 py-2 border border-amber-200 rounded-lg bg-amber-50/50 text-amber-900 focus:outline-none focus:ring-2 focus:ring-amber-400 placeholder-amber-300" />
+              </div>
+
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={form.allowAnonymous} onChange={(e) => update("allowAnonymous", e.target.checked)}
+                  className="w-4 h-4 rounded border-amber-300 text-amber-600 focus:ring-amber-400" />
+                <span className="text-sm text-amber-800">Allow anonymous donations on this campaign</span>
+              </label>
+
               <DistributionUploader images={form.distributionImages} setImages={(v) => setForm((f) => ({ ...f, distributionImages: v }))}
                 uploadHeaders={headers} onDeleteUrl={deleteCloudImage} />
               <div>
@@ -873,7 +882,7 @@ export default function CreateCampaign() {
                               )}
                               <div className="min-w-0">
                                 <p className="text-sm font-medium text-gray-800 truncate">{d.donorName}</p>
-                                <p className="text-xs text-gray-500">₹{d.amount.toLocaleString("en-IN")}{d.units ? ` · ${Math.round(d.units).toLocaleString("en-IN")} units` : ""}</p>
+                                <p className="text-xs text-gray-500">₹{d.amount.toLocaleString("en-IN")}{d.units ? ` · ${Math.round(d.units).toLocaleString("en-IN")} units` : ""}{d.donorPhone ? ` · 📱 ${d.donorPhone}` : ""}</p>
                               </div>
                             </div>
                             <div className="flex gap-3 items-center flex-wrap sm:justify-end pl-[52px] sm:pl-0">
@@ -923,6 +932,19 @@ export default function CreateCampaign() {
                             </div>
                           )}
                         </div>
+                        <div>
+                          <label className="block text-xs font-medium text-indigo-700 mb-1">Quick-donate presets <span className="text-indigo-400 font-normal">(comma-separated; blank = defaults)</span></label>
+                          <input type="text" value={editForm.presets ?? ""} onChange={(e) => setEditForm({ ...editForm, presets: e.target.value })}
+                            placeholder={editForm.goalType === "quantity" ? "e.g. 1, 5, 11, 21" : "e.g. 101, 501, 1001, 2501"}
+                            className="w-full px-3 py-2 text-sm border border-indigo-200 rounded-lg bg-white text-indigo-900 focus:outline-none focus:ring-2 focus:ring-indigo-400" />
+                        </div>
+
+                        <label className="flex items-center gap-2 cursor-pointer">
+                          <input type="checkbox" checked={!!editForm.allowAnonymous} onChange={(e) => setEditForm({ ...editForm, allowAnonymous: e.target.checked })}
+                            className="w-4 h-4 rounded border-indigo-300 text-indigo-600 focus:ring-indigo-400" />
+                          <span className="text-sm text-indigo-700">Allow anonymous donations</span>
+                        </label>
+
                         <DistributionUploader images={editForm.distributionImages || []} setImages={(v) => setEditForm((f) => ({ ...f, distributionImages: v }))}
                           uploadHeaders={headers} onDeleteUrl={(u) => { if (!editOriginalDistImages.some((x) => (x.url || x) === u)) deleteCloudImage(u); }} />
                         <div className="flex gap-2">
@@ -1084,7 +1106,6 @@ export default function CreateCampaign() {
               {upiId && !editingUpi ? (
                 <div className="space-y-3">
                   <div className="flex items-center gap-3 bg-[#FDF2E9] rounded-xl p-3">
-                    {qrImage && <img src={qrImage} alt="QR" className="w-20 h-20 rounded-lg border border-[#E8DCCF] object-contain" />}
                     <div className="space-y-1">
                       <div>
                         <p className="text-xs text-[#5D6D7E]">UPI ID</p>
@@ -1106,12 +1127,6 @@ export default function CreateCampaign() {
                     <label className="block text-sm font-medium text-amber-800 mb-1">UPI ID</label>
                     <input type="text" value={upiId} onChange={(e) => setUpiId(e.target.value)} placeholder="e.g. iskconujjain@upi"
                       className="w-full px-3 py-2 border border-amber-200 rounded-lg bg-amber-50/50 focus:outline-none focus:ring-2 focus:ring-amber-400 placeholder-amber-300" />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-amber-800 mb-1">QR Code Image URL</label>
-                    <input type="url" value={qrImage} onChange={(e) => setQrImage(e.target.value)} placeholder="Upload QR to Cloudinary and paste URL"
-                      className="w-full px-3 py-2 border border-amber-200 rounded-lg bg-amber-50/50 focus:outline-none focus:ring-2 focus:ring-amber-400 placeholder-amber-300" />
-                    {qrImage && <img src={qrImage} alt="QR Preview" className="mt-2 h-32 rounded-lg border border-amber-200" />}
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-amber-800 mb-1">WhatsApp Number (with country code)</label>
@@ -1205,6 +1220,7 @@ export default function CreateCampaign() {
                       <div className="min-w-0">
                         <p className="font-medium text-amber-900 truncate">{d.donorName} — <span className="text-[#D35400] font-bold">₹{d.amount.toLocaleString("en-IN")}</span>{d.units ? <span className="text-xs text-amber-600"> ({Math.round(d.units).toLocaleString("en-IN")} units)</span> : null}</p>
                         <p className="text-xs text-[#5D6D7E]">{d.campaignId?.title || "Campaign"} · {new Date(d.createdAt).toLocaleString("en-IN")}</p>
+                        {d.donorPhone && <p className="text-xs text-[#5D6D7E]">📱 {d.donorPhone}</p>}
                         {d.donorEmail && <p className="text-xs text-[#5D6D7E] truncate">✉️ {d.donorEmail}</p>}
                       </div>
                     </div>

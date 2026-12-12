@@ -147,7 +147,7 @@ export default function Home({ onSelect }) {
                   </div>
                   <div className="pt-2 border-t border-[#E8DCCF]">
                     <span className="text-[#D35400] font-semibold flex items-center gap-2 group-hover:gap-3 transition-all">
-                      Help Now
+                      Donate Now
                       <span className="bg-[#FDF2E9] group-hover:bg-[#D35400] group-hover:text-white w-6 h-6 rounded-full flex items-center justify-center text-xs transition-all">→</span>
                     </span>
                   </div>

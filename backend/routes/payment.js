@@ -91,6 +91,8 @@ router.post("/record-upi-donation", async (req, res) => {
     if (typeof donorName !== "string" || donorName.length > 100) return res.status(400).json({ error: "Invalid name." });
 
     const safeName = donorName.replace(/<[^>]*>/g, "").trim();
+    const donorPhone = (typeof req.body.donorPhone === "string" ? req.body.donorPhone : "").replace(/\D/g, "");
+    if (donorPhone.length !== 10) return res.status(400).json({ error: "A valid 10-digit phone number is required." });
     const units = Number(req.body.units) || 0;
     const photoUrl = typeof req.body.photoUrl === "string" ? req.body.photoUrl : "";
 
@@ -102,6 +104,7 @@ router.post("/record-upi-donation", async (req, res) => {
       campaignId,
       donorName: safeName,
       donorEmail: donorEmail || "",
+      donorPhone,
       amount: Number(amount),
       units,
       photoUrl,
@@ -129,6 +132,9 @@ router.post("/create-order", async (req, res) => {
     if (donorEmail && (typeof donorEmail !== "string" || !donorEmail.includes("@"))) return res.status(400).json({ error: "Invalid email." });
 
     const safeName = donorName.replace(/<[^>]*>/g, "").trim();
+    const donorPhone = (typeof req.body.donorPhone === "string" ? req.body.donorPhone : "").replace(/\D/g, "");
+    if (donorPhone.length !== 10) return res.status(400).json({ error: "A valid 10-digit phone number is required." });
+    const phoneDigits = donorPhone;
 
     const campaign = await Campaign.findById(campaignId);
     if (!campaign) return res.status(404).json({ error: "Campaign not found." });
@@ -143,7 +149,7 @@ router.post("/create-order", async (req, res) => {
         customer_id: `donor_${Date.now()}`,
         customer_name: safeName,
         customer_email: donorEmail || "donor@example.com",
-        customer_phone: "9999999999",
+        customer_phone: phoneDigits,
       },
       order_meta: {
         return_url: `${process.env.FRONTEND_URL || "http://localhost:5173"}/thank-you?order_id=${oid}&campaign_id=${campaignId}`,
@@ -158,6 +164,7 @@ router.post("/create-order", async (req, res) => {
       campaignId,
       donorName: safeName,
       donorEmail: donorEmail || "",
+      donorPhone,
       amount,
       orderId: oid,
       status: "created",

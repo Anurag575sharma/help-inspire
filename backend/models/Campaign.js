@@ -21,6 +21,10 @@ const campaignSchema = new mongoose.Schema({
   targetUnits: { type: Number, default: 0 },
   collectedUnits: { type: Number, default: 0 },
   allowCustomAmount: { type: Boolean, default: true },
+  // Whether donors may donate anonymously on this campaign (admin decision; off by default)
+  allowAnonymous: { type: Boolean, default: false },
+  // Quick-donate preset buttons. Quantity campaigns = unit counts; amount campaigns = rupee amounts.
+  presets: [{ type: Number }],
 
   // Per-campaign branding override. Blank fields fall back to the global default brand.
   branding: {

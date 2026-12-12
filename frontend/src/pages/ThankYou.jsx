@@ -95,7 +95,7 @@ export default function ThankYou() {
           <button onClick={() => navigate(`/campaign/${campaignId}`)}
             className="px-6 py-3 text-white font-semibold rounded-xl transition-all glow-btn"
             style={{ background: "linear-gradient(135deg, #D35400, #E67E22)" }}>
-            Help Again
+            Donate Again
           </button>
         )}
         <button onClick={() => navigate("/")}

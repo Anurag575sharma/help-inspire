@@ -13,6 +13,7 @@ export default function CampaignDetail({ id, onBack }) {
   const [donors, setDonors] = useState([]);
   const [donorName, setDonorName] = useState("");
   const [donorEmail, setDonorEmail] = useState("");
+  const [donorPhone, setDonorPhone] = useState("");
   const [amount, setAmount] = useState("");
   const [qty, setQty] = useState("");
   const [unitsToRecord, setUnitsToRecord] = useState(0);
@@ -25,6 +26,8 @@ export default function CampaignDetail({ id, onBack }) {
   const [paymentMode, setPaymentMode] = useState("cashfree");
   const [upiDetails, setUpiDetails] = useState({ upiId: "", qrImage: "", whatsappNo: "" });
   const [showQr, setShowQr] = useState(false);
+  const [paidAck, setPaidAck] = useState(false);
+  const [recording, setRecording] = useState(false);
   const [slideIndex, setSlideIndex] = useState(0);
   const [distSlide, setDistSlide] = useState(0);
   const touchStart = { current: 0 };
@@ -88,7 +91,8 @@ export default function CampaignDetail({ id, onBack }) {
   };
 
   const handleDonate = async () => {
-    if (!isAnonymous && !donorName.trim()) { setMessage("Please enter your name or check Anonymous."); return; }
+    if (!isAnonymous && !donorName.trim()) { setMessage("Please enter your name."); return; }
+    if (donorPhone.length !== 10) { setMessage("Please enter a valid 10-digit phone number."); return; }
 
     const isQty = campaign.goalType === "quantity";
     const unitPrice = campaign.unitPrice || 0;
@@ -117,6 +121,8 @@ export default function CampaignDetail({ id, onBack }) {
       // Record only when the user confirms payment in the QR modal
       setAmount(String(val));
       setUnitsToRecord(unitsVal);
+      setPaidAck(false);
+      setRecording(false);
       setShowQr(true);
       return;
     }
@@ -124,7 +130,7 @@ export default function CampaignDetail({ id, onBack }) {
     setLoading(true); setMessage("");
     try {
       const { data: order } = await api.post("/create-order", {
-        amount: val, campaignId: id, donorName: finalName, donorEmail: donorEmail.trim(),
+        amount: val, campaignId: id, donorName: finalName, donorEmail: donorEmail.trim(), donorPhone: donorPhone.trim(),
       });
 
       const cashfree = window.Cashfree({
@@ -282,11 +288,13 @@ export default function CampaignDetail({ id, onBack }) {
             ) : (
               <div className="space-y-4">
                 <div className="space-y-3">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input type="checkbox" checked={isAnonymous} onChange={(e) => { setIsAnonymous(e.target.checked); if (e.target.checked) setDonorName(""); }}
-                      className="w-4 h-4 rounded border-[#E8DCCF] text-[#D35400] focus:ring-[#D35400]" />
-                    <span className="text-sm text-[#5D6D7E]">Donate Anonymously</span>
-                  </label>
+                  {campaign.allowAnonymous && (
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" checked={isAnonymous} onChange={(e) => { setIsAnonymous(e.target.checked); if (e.target.checked) setDonorName(""); }}
+                        className="w-4 h-4 rounded border-[#E8DCCF] text-[#D35400] focus:ring-[#D35400]" />
+                      <span className="text-sm text-[#5D6D7E]">Donate Anonymously</span>
+                    </label>
+                  )}
                   {!isAnonymous && (
                     <div className="relative">
                       <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[#D35400]/50">👤</span>
@@ -294,6 +302,11 @@ export default function CampaignDetail({ id, onBack }) {
                         className="w-full pl-11 pr-4 py-3 border border-[#E8DCCF] rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#D35400] focus:border-transparent placeholder-[#BDC3C7] transition-all" />
                     </div>
                   )}
+                  <div className="relative">
+                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[#D35400]/50">📱</span>
+                    <input type="tel" inputMode="numeric" maxLength={10} placeholder="10-digit phone number (required)" value={donorPhone} onChange={(e) => setDonorPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                      className="w-full pl-11 pr-4 py-3 border border-[#E8DCCF] rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-[#D35400] focus:border-transparent placeholder-[#BDC3C7] transition-all" />
+                  </div>
                   <div className="relative">
                     <span className="absolute left-4 top-1/2 -translate-y-1/2 text-[#D35400]/50">✉️</span>
                     <input type="email" placeholder="Email – optional (for receipt)" value={donorEmail} onChange={(e) => setDonorEmail(e.target.value)}
@@ -305,7 +318,7 @@ export default function CampaignDetail({ id, onBack }) {
                   <>
                     <p className="text-sm text-[#5D6D7E] text-center">Each <span className="font-semibold text-[#17202A]">{unit}</span> = <span className="font-bold text-[#D35400]">₹{unitPrice.toLocaleString("en-IN")}</span></p>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {[1, 5, 11, 21].map((q) => (
+                      {(campaign.presets?.length ? campaign.presets : [1, 5, 11, 21]).map((q) => (
                         <button key={q} onClick={() => { setQty(String(q)); setAmount(""); }}
                           className={`py-2.5 text-xs sm:text-sm font-semibold rounded-xl border-2 transition-all duration-200 ${
                             qty === String(q)
@@ -334,14 +347,14 @@ export default function CampaignDetail({ id, onBack }) {
                 ) : (
                   <>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {(() => {
+                      {(campaign.presets?.length ? campaign.presets : (() => {
                         const t = campaign.targetAmount;
                         if (t <= 10000) return [101, 501, 1001, 2501];
                         if (t <= 50000) return [1001, 2501, 5001, 11001];
                         if (t <= 200000) return [5001, 11001, 21001, 51001];
                         if (t <= 400000) return [11001, 21001, 51001, 100001];
                         return [25001, 51001, 100001, 251001];
-                      })().map((val) => (
+                      })()).map((val) => (
                         <button key={val} onClick={() => setAmount(String(val))}
                           className={`py-2.5 text-xs sm:text-sm font-semibold rounded-xl border-2 transition-all duration-200 ${
                             amount === String(val)
@@ -379,7 +392,7 @@ export default function CampaignDetail({ id, onBack }) {
                 <button onClick={handleDonate} disabled={loading || uploadingPhoto}
                   className="w-full px-7 py-3.5 text-white font-bold rounded-xl disabled:opacity-50 transition-all glow-btn text-lg"
                   style={{ background: "linear-gradient(135deg, #D35400, #E67E22)" }}>
-                  {loading ? <div className="w-6 h-6 border-2 border-white/30 border-t-white rounded-full animate-spin mx-auto" /> : "Help Now"}
+                  {loading ? <div className="w-6 h-6 border-2 border-white/30 border-t-white rounded-full animate-spin mx-auto" /> : "Donate Now"}
                 </button>
 
                 <p className="text-center text-xs text-[#BDC3C7] flex items-center justify-center gap-2">🔒 100% Safe &amp; Secure Donation</p>
@@ -503,12 +516,16 @@ export default function CampaignDetail({ id, onBack }) {
         <div className="fixed inset-0 bg-black/50 z-50 flex items-start sm:items-center justify-center p-4 overflow-y-auto" onClick={() => setShowQr(false)}>
           <div className="bg-white rounded-2xl max-w-sm w-full p-4 sm:p-6 space-y-3 animate-fade-up my-4 sm:my-8" onClick={(e) => e.stopPropagation()}>
             <div className="text-center">
-              <h3 className="text-base sm:text-lg font-serif font-bold text-[#7B241C]">Pay via UPI</h3>
-              <p className="text-[#5D6D7E] text-xs sm:text-sm mt-1">Scan QR or use UPI ID to pay <span className="font-bold text-[#D35400]">₹{Number(amount).toLocaleString("en-IN")}</span>{isQty && unitsToRecord ? <span> for {Math.round(unitsToRecord).toLocaleString("en-IN")} {unit}</span> : null}</p>
+              <h3 className="text-base sm:text-lg font-serif font-bold text-[#7B241C]">Donate via UPI</h3>
+              <p className="text-[#5D6D7E] text-xs sm:text-sm mt-1">Use the UPI ID or app to donate <span className="font-bold text-[#D35400]">₹{Number(amount).toLocaleString("en-IN")}</span>{isQty && unitsToRecord ? <span> for {Math.round(unitsToRecord).toLocaleString("en-IN")} {unit}</span> : null}</p>
             </div>
 
-            {resolvedUpi.qrImage && (
-              <img src={resolvedUpi.qrImage} alt="UPI QR Code" className="w-36 h-36 sm:w-48 sm:h-48 mx-auto rounded-xl border border-[#E8DCCF]" />
+            {resolvedUpi.upiId && (
+              <a href={`upi://pay?pa=${encodeURIComponent(resolvedUpi.upiId)}&pn=${encodeURIComponent(brand.name || "Donation")}&am=${Number(amount)}&cu=INR`}
+                className="w-full py-3 text-white font-bold rounded-xl flex items-center justify-center gap-2 transition-all glow-btn text-base"
+                style={{ background: "linear-gradient(135deg, #D35400, #E67E22)" }}>
+                📲 Pay using UPI app
+              </a>
             )}
 
             {resolvedUpi.upiId && (
@@ -522,31 +539,33 @@ export default function CampaignDetail({ id, onBack }) {
               </div>
             )}
 
-            <div className="bg-[#FDF2E9] rounded-xl p-3 text-center">
-              <p className="text-sm text-green-700 font-medium">✅ Your donation of ₹{Number(amount).toLocaleString("en-IN")} has been recorded</p>
-              <p className="text-xs text-[#5D6D7E] mt-1">After payment, send screenshot on WhatsApp for confirmation</p>
-            </div>
-
-            <a href={`https://wa.me/${resolvedUpi.whatsappNo || "917692932955"}?text=${encodeURIComponent(`🙏 Hare Krishna!\n\nI just donated ₹${Number(amount).toLocaleString("en-IN")} for "${campaign?.title}" at ${brand.name}.\n\nName: ${isAnonymous ? "Anonymous" : donorName}\n\nAttaching payment screenshot.`)}`}
+            <a href={`https://wa.me/${resolvedUpi.whatsappNo || "917692932955"}?text=${encodeURIComponent(`🙏 Hare Krishna!\n\nI just donated ₹${Number(amount).toLocaleString("en-IN")} for "${campaign?.title}" at ${brand.name}.\n\nName: ${isAnonymous ? "Anonymous" : donorName}\n\nAttaching the transaction screenshot.`)}`}
               target="_blank" rel="noopener noreferrer"
-              className="w-full py-2.5 bg-green-500 hover:bg-green-600 text-white font-semibold rounded-xl flex items-center justify-center gap-2 transition-all">
-              💬 Send Screenshot on WhatsApp
+              className="w-full py-2.5 px-4 bg-green-500 hover:bg-green-600 text-white font-semibold text-sm rounded-xl flex items-center justify-center gap-2 text-center leading-tight transition-all">
+              <span>💬</span><span>Send transaction screenshot on WhatsApp</span>
             </a>
 
-            <button onClick={async () => {
+            <label className="flex items-start gap-2 cursor-pointer bg-[#FDF2E9] rounded-xl p-3">
+              <input type="checkbox" checked={paidAck} onChange={(e) => setPaidAck(e.target.checked)}
+                className="w-4 h-4 mt-0.5 rounded border-[#E8DCCF] text-[#D35400] focus:ring-[#D35400]" />
+              <span className="text-sm text-[#5D6D7E]">I have completed the payment and sent the transaction screenshot on WhatsApp.</span>
+            </label>
+
+            <button disabled={!paidAck || recording} onClick={async () => {
+              setRecording(true);
               try {
                 const finalName = isAnonymous ? "Anonymous" : donorName.trim();
                 await api.post("/record-upi-donation", {
-                  campaignId: id, donorName: finalName, donorEmail: donorEmail.trim(),
+                  campaignId: id, donorName: finalName, donorEmail: donorEmail.trim(), donorPhone,
                   amount: Number(amount), units: unitsToRecord, photoUrl,
                 });
                 setShowQr(false);
                 navigate(`/thank-you?campaign_id=${id}`);
-              } catch { toast.error("Failed to record donation."); }
+              } catch { toast.error("Failed to record donation."); setRecording(false); }
             }}
-              className="w-full py-3 text-white font-bold rounded-xl transition-all glow-btn text-base"
+              className="w-full py-3 text-white font-bold rounded-xl transition-all glow-btn text-base disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
               style={{ background: "linear-gradient(135deg, #D35400, #E67E22)" }}>
-              ✅ Payment Done
+              {recording ? <><span className="w-5 h-5 border-2 border-white/40 border-t-white rounded-full animate-spin" /> Recording...</> : "Donate"}
             </button>
 
             <button onClick={() => setShowQr(false)}
