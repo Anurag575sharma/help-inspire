@@ -42,5 +42,13 @@ body {
 .glow-btn { box-shadow: 0 4px 20px rgba(211, 84, 0, 0.3); }
 .glow-btn:hover { box-shadow: 0 6px 28px rgba(211, 84, 0, 0.45); }
 
+/* Attention-grabbing pulse for the primary "Donate using UPI app" button */
+@keyframes payPulse {
+  0%, 100% { box-shadow: 0 4px 16px rgba(211, 84, 0, 0.35); transform: scale(1); }
+  50% { box-shadow: 0 10px 34px rgba(211, 84, 0, 0.6); transform: scale(1.035); }
+}
+.animate-pay-pulse { animation: payPulse 1.5s ease-in-out infinite; }
+.animate-pay-pulse:hover { animation-play-state: paused; box-shadow: 0 10px 34px rgba(211, 84, 0, 0.6); }
+
 .scrollbar-hide::-webkit-scrollbar { display: none; }
 .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }

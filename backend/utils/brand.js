@@ -33,10 +33,23 @@ async function getDefaultBrand() {
   return mergeOver(DEFAULT_BRAND, setting && setting.value);
 }
 
+// Independent home-page / platform identity (अर्पणम्). Editable from admin; falls back to this seed.
+const PLATFORM_SEED = {
+  name: "अर्पणम्",
+  logo: "/logo.svg",
+  email: "inspiremanit@gmail.com",
+  phone: "",
+  address: "",
+};
+async function getPlatformBrand() {
+  const setting = await Settings.findOne({ key: "platformBrand" });
+  return mergeOver(PLATFORM_SEED, setting && setting.value);
+}
+
 // Global default brand, with this campaign's overrides applied on top
 async function resolveBrand(campaign) {
   const def = await getDefaultBrand();
   return mergeOver(def, campaign && campaign.branding);
 }
 
-module.exports = { DEFAULT_BRAND, FIELDS, sanitizeBranding, getDefaultBrand, resolveBrand };
+module.exports = { DEFAULT_BRAND, PLATFORM_SEED, FIELDS, sanitizeBranding, getDefaultBrand, getPlatformBrand, resolveBrand };

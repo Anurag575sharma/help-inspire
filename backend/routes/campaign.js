@@ -4,7 +4,7 @@ const Campaign = require("../models/Campaign");
 const Donation = require("../models/Donation");
 const Settings = require("../models/Settings");
 const { upload, uploadToCloudinary, deleteFromCloudinary, deleteManyFromCloudinary } = require("../utils/cloudinary");
-const { sanitizeBranding, getDefaultBrand, resolveBrand } = require("../utils/brand");
+const { sanitizeBranding, getDefaultBrand, getPlatformBrand, resolveBrand } = require("../utils/brand");
 
 // Normalize distribution images into [{ url, caption }]; tolerant of legacy string entries
 function sanitizeDist(arr) {
@@ -564,6 +564,32 @@ router.post("/admin/settings/brand-default", async (req, res) => {
     await Settings.findOneAndUpdate({ key: "brandDefault" }, { value }, { upsert: true });
     if (oldLogo && oldLogo !== value.logo) deleteFromCloudinary(oldLogo);
     res.json({ message: "Default brand updated.", brand: value });
+  } catch (err) {
+    res.status(500).json({ error: "Something went wrong." });
+  }
+});
+
+// Get home-page / platform identity (public)
+router.get("/settings/platform-brand", async (req, res) => {
+  try {
+    res.json(await getPlatformBrand());
+  } catch (err) {
+    res.status(500).json({ error: "Something went wrong." });
+  }
+});
+
+// Update home-page / platform identity (admin)
+router.post("/admin/settings/platform-brand", async (req, res) => {
+  try {
+    if (req.headers["x-admin-password"] !== process.env.ADMIN_PASSWORD) {
+      return res.status(401).json({ error: "Unauthorized." });
+    }
+    const existing = await Settings.findOne({ key: "platformBrand" });
+    const oldLogo = existing?.value?.logo;
+    const value = sanitizeBranding(req.body.brand);
+    await Settings.findOneAndUpdate({ key: "platformBrand" }, { value }, { upsert: true });
+    if (oldLogo && oldLogo !== value.logo && oldLogo !== "/logo.svg") deleteFromCloudinary(oldLogo);
+    res.json({ message: "Platform identity updated.", brand: value });
   } catch (err) {
     res.status(500).json({ error: "Something went wrong." });
   }

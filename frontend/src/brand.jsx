@@ -38,11 +38,15 @@ export function useBrand() {
 
 export function BrandProvider({ children }) {
   const [defaultBrand, setDefaultBrand] = useState(FALLBACK_BRAND);
+  const [platformBrand, setPlatformBrand] = useState(PLATFORM_BRAND);
   const [activeBrand, setActiveBrand] = useState(null);
 
   useEffect(() => {
     api.get("/settings/brand-default")
       .then(({ data }) => setDefaultBrand({ ...FALLBACK_BRAND, ...data }))
+      .catch(() => {});
+    api.get("/settings/platform-brand")
+      .then(({ data }) => setPlatformBrand({ ...PLATFORM_BRAND, ...data }))
       .catch(() => {});
   }, []);
 
@@ -51,6 +55,6 @@ export function BrandProvider({ children }) {
 
   // Chrome shows the campaign's brand when on a campaign, otherwise the independent platform brand.
   // defaultBrand is kept only as the fallback that campaign pages merge their overrides over.
-  const value = { brand: activeBrand || PLATFORM_BRAND, defaultBrand, setActiveBrand: setBrand };
+  const value = { brand: activeBrand || platformBrand, defaultBrand, setActiveBrand: setBrand };
   return <BrandContext.Provider value={value}>{children}</BrandContext.Provider>;
 }

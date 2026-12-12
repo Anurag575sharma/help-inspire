@@ -69,6 +69,25 @@ export default function CampaignDetail({ id, onBack }) {
     return () => setActiveBrand(null);
   }, [campaign, defaultBrand, setActiveBrand]);
 
+  // Pre-select the highest quick-donate preset by default
+  useEffect(() => {
+    if (!campaign || campaign === "not_found") return;
+    if (campaign.goalType === "quantity") {
+      const p = campaign.presets?.length ? campaign.presets : [1, 5, 11, 21];
+      setQty(String(Math.max(...p)));
+      setAmount("");
+    } else {
+      const t = campaign.targetAmount;
+      const p = campaign.presets?.length ? campaign.presets
+        : t <= 10000 ? [101, 501, 1001, 2501]
+        : t <= 50000 ? [1001, 2501, 5001, 11001]
+        : t <= 200000 ? [5001, 11001, 21001, 51001]
+        : t <= 400000 ? [11001, 21001, 51001, 100001]
+        : [25001, 51001, 100001, 251001];
+      setAmount(String(Math.max(...p)));
+    }
+  }, [campaign]);
+
   const handlePhotoUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -517,20 +536,27 @@ export default function CampaignDetail({ id, onBack }) {
           <div className="bg-white rounded-2xl max-w-sm w-full p-4 sm:p-6 space-y-3 animate-fade-up my-4 sm:my-8" onClick={(e) => e.stopPropagation()}>
             <div className="text-center">
               <h3 className="text-base sm:text-lg font-serif font-bold text-[#7B241C]">Donate via UPI</h3>
-              <p className="text-[#5D6D7E] text-xs sm:text-sm mt-1">Use the UPI ID or app to donate <span className="font-bold text-[#D35400]">₹{Number(amount).toLocaleString("en-IN")}</span>{isQty && unitsToRecord ? <span> for {Math.round(unitsToRecord).toLocaleString("en-IN")} {unit}</span> : null}</p>
+              <p className="text-[#5D6D7E] text-xs sm:text-sm mt-1">Donate <span className="font-bold text-[#D35400]">₹{Number(amount).toLocaleString("en-IN")}</span>{isQty && unitsToRecord ? <span> for {Math.round(unitsToRecord).toLocaleString("en-IN")} {unit}</span> : null}</p>
             </div>
 
             {resolvedUpi.upiId && (
               <a href={`upi://pay?pa=${encodeURIComponent(resolvedUpi.upiId)}&pn=${encodeURIComponent(brand.name || "Donation")}&am=${Number(amount)}&cu=INR`}
-                className="w-full py-3 text-white font-bold rounded-xl flex items-center justify-center gap-2 transition-all glow-btn text-base"
+                className="w-full py-4 text-white font-bold rounded-2xl flex items-center justify-center gap-2 text-lg ring-2 ring-[#D35400]/40 animate-pay-pulse"
                 style={{ background: "linear-gradient(135deg, #D35400, #E67E22)" }}>
-                📲 Pay using UPI app
+                📲 Donate using UPI app
               </a>
+            )}
+
+            {resolvedUpi.qrImage && (
+              <div className="text-center pt-1">
+                <p className="text-xs text-[#5D6D7E] mb-2">On a desktop? Scan this QR from your phone</p>
+                <img src={resolvedUpi.qrImage} alt="UPI QR Code" className="w-40 h-40 sm:w-44 sm:h-44 mx-auto rounded-xl border border-[#E8DCCF]" />
+              </div>
             )}
 
             {resolvedUpi.upiId && (
               <div className="text-center">
-                <p className="text-xs text-[#5D6D7E] mb-1">UPI ID</p>
+                <p className="text-xs text-[#5D6D7E] mb-1">or pay to UPI ID</p>
                 <div className="flex items-center justify-center gap-2">
                   <code className="bg-[#FDF2E9] px-3 py-1.5 rounded-lg text-[#D35400] font-semibold text-sm">{resolvedUpi.upiId}</code>
                   <button onClick={() => { navigator.clipboard.writeText(resolvedUpi.upiId); toast.success("UPI ID copied!"); }}
@@ -539,16 +565,10 @@ export default function CampaignDetail({ id, onBack }) {
               </div>
             )}
 
-            <a href={`https://wa.me/${resolvedUpi.whatsappNo || "917692932955"}?text=${encodeURIComponent(`🙏 Hare Krishna!\n\nI just donated ₹${Number(amount).toLocaleString("en-IN")} for "${campaign?.title}" at ${brand.name}.\n\nName: ${isAnonymous ? "Anonymous" : donorName}\n\nAttaching the transaction screenshot.`)}`}
-              target="_blank" rel="noopener noreferrer"
-              className="w-full py-2.5 px-4 bg-green-500 hover:bg-green-600 text-white font-semibold text-sm rounded-xl flex items-center justify-center gap-2 text-center leading-tight transition-all">
-              <span>💬</span><span>Send transaction screenshot on WhatsApp</span>
-            </a>
-
             <label className="flex items-start gap-2 cursor-pointer bg-[#FDF2E9] rounded-xl p-3">
               <input type="checkbox" checked={paidAck} onChange={(e) => setPaidAck(e.target.checked)}
                 className="w-4 h-4 mt-0.5 rounded border-[#E8DCCF] text-[#D35400] focus:ring-[#D35400]" />
-              <span className="text-sm text-[#5D6D7E]">I have completed the payment and sent the transaction screenshot on WhatsApp.</span>
+              <span className="text-sm text-[#5D6D7E]">I have completed the payment.</span>
             </label>
 
             <button disabled={!paidAck || recording} onClick={async () => {
@@ -560,12 +580,12 @@ export default function CampaignDetail({ id, onBack }) {
                   amount: Number(amount), units: unitsToRecord, photoUrl,
                 });
                 setShowQr(false);
-                navigate(`/thank-you?campaign_id=${id}`);
+                navigate(`/thank-you?campaign_id=${id}&amt=${Number(amount)}&nm=${encodeURIComponent(finalName)}`);
               } catch { toast.error("Failed to record donation."); setRecording(false); }
             }}
-              className="w-full py-3 text-white font-bold rounded-xl transition-all glow-btn text-base disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-              style={{ background: "linear-gradient(135deg, #D35400, #E67E22)" }}>
-              {recording ? <><span className="w-5 h-5 border-2 border-white/40 border-t-white rounded-full animate-spin" /> Recording...</> : "Donate"}
+              className="w-full py-3 text-white font-bold rounded-xl transition-all text-base disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+              style={{ background: "#7B241C" }}>
+              {recording ? <><span className="w-5 h-5 border-2 border-white/40 border-t-white rounded-full animate-spin" /> Confirming...</> : "Confirm"}
             </button>
 
             <button onClick={() => setShowQr(false)}

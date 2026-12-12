@@ -9,19 +9,24 @@ export default function ThankYou() {
   const [searchParams] = useSearchParams();
   const orderId = searchParams.get("order_id");
   const campaignId = searchParams.get("campaign_id");
+  const amt = searchParams.get("amt");
+  const nm = searchParams.get("nm");
   const [status, setStatus] = useState("verifying");
   const [emailSent, setEmailSent] = useState(false);
   const [form80gUrl, setForm80gUrl] = useState("");
+  const [campaignTitle, setCampaignTitle] = useState("");
+  const [campaignWa, setCampaignWa] = useState("");
+  const [globalWa, setGlobalWa] = useState("");
 
   // Render the thank-you page with the campaign's brand
   useEffect(() => {
     if (!campaignId) return;
-    api.get(`/campaign/${campaignId}`).then(({ data }) => setActiveBrand(resolveBrand(defaultBrand, data.branding))).catch(() => {});
+    api.get(`/campaign/${campaignId}`).then(({ data }) => { setActiveBrand(resolveBrand(defaultBrand, data.branding)); setCampaignTitle(data.title || ""); setCampaignWa(data.upi?.whatsappNo || ""); }).catch(() => {});
     return () => setActiveBrand(null);
   }, [campaignId, defaultBrand, setActiveBrand]);
 
   useEffect(() => {
-    api.get("/settings/payment-mode").then(({ data }) => setForm80gUrl(data.form80gUrl || "")).catch(() => {});
+    api.get("/settings/payment-mode").then(({ data }) => { setForm80gUrl(data.form80gUrl || ""); setGlobalWa(data.whatsappNo || ""); }).catch(() => {});
 
     // UPI flow — no order_id, already recorded
     if (!orderId) {
@@ -65,6 +70,9 @@ export default function ThankYou() {
     );
   }
 
+  const waNumber = campaignWa || globalWa || "917692932955";
+  const waMsg = `🙏 Hare Krishna!\n\nI just donated ₹${Number(amt || 0).toLocaleString("en-IN")} for "${campaignTitle}" at ${brand.name}.\n\nName: ${nm || "Donor"}\n\nAttaching the transaction screenshot.`;
+
   return (
     <div className="max-w-md mx-auto text-center py-16 animate-fade-up">
       <div className="text-7xl mb-4 animate-float">🙏</div>
@@ -77,6 +85,15 @@ export default function ThankYou() {
         <p className="text-[#D35400] text-sm bg-[#FDF2E9] rounded-xl px-4 py-2 mb-2 border border-[#E8DCCF]">
           ⏳ Your donation will be visible on the website after verification.
         </p>
+      )}
+      {!orderId && campaignId && (
+        <div className="mt-4 mb-6 bg-green-50 rounded-2xl p-4 border border-green-200">
+          <p className="text-sm text-[#5D6D7E] mb-3">Please send your payment screenshot on WhatsApp so we can verify your donation faster.</p>
+          <a href={`https://wa.me/${waNumber}?text=${encodeURIComponent(waMsg)}`} target="_blank" rel="noopener noreferrer"
+            className="inline-flex items-center justify-center gap-2 w-full px-5 py-3 bg-green-500 hover:bg-green-600 text-white font-semibold rounded-xl transition-all shadow-sm">
+            💬 Send transaction screenshot on WhatsApp
+          </a>
+        </div>
       )}
       {emailSent && (
         <p className="text-[#5D6D7E] text-sm mb-6">📧 A receipt has been sent to your email.</p>

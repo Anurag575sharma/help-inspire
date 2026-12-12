@@ -98,12 +98,24 @@ function UpiOverride({ upi, setUpi, uploadHeaders, onDeleteQr, theme = "amber" }
   const removeQr = () => { const old = u.qrImage; setUpi({ ...u, qrImage: "" }); if (onDeleteQr) onDeleteQr(old); };
   return (
     <details className={`rounded-lg border ${t.b} ${t.bg} bg-opacity-30 p-3`}>
-      <summary className={`text-sm font-medium ${t.tx} cursor-pointer`}>📱 Campaign UPI <span className={`${t.dim} font-normal`}>(optional — blank uses the global UPI settings)</span></summary>
+      <summary className={`text-sm font-medium ${t.tx} cursor-pointer`}>📱 Campaign QR / UPI <span className={`${t.dim} font-normal`}>(optional — blank uses the global UPI settings)</span></summary>
       <div className="mt-3 space-y-2">
         <input type="text" value={u.upiId} onChange={(e) => setUpi({ ...u, upiId: e.target.value })} placeholder="UPI ID (e.g. name@bank)"
           className={`w-full px-3 py-2 border ${t.b} rounded-lg bg-white ${t.input} focus:outline-none focus:ring-2 ${t.ring} text-sm`} />
-        <input type="text" value={u.whatsappNo} onChange={(e) => setUpi({ ...u, whatsappNo: e.target.value })} placeholder="WhatsApp number with country code (e.g. 9176...)"
+        <input type="text" value={u.whatsappNo} onChange={(e) => setUpi({ ...u, whatsappNo: e.target.value })} placeholder="WhatsApp number for screenshot (e.g. 9176...)"
           className={`w-full px-3 py-2 border ${t.b} rounded-lg bg-white ${t.input} focus:outline-none focus:ring-2 ${t.ring} text-sm`} />
+        <div className="flex items-center gap-2">
+          <label className={`inline-block px-4 py-2 rounded-lg border text-sm font-medium cursor-pointer ${uploading ? `${t.bg} ${t.dim} ${t.b}` : `${t.bg} ${t.tx} ${t.b} ${t.bgH}`}`}>
+            {uploading ? "Uploading..." : "📷 Upload QR"}
+            <input type="file" accept="image/*" className="hidden" disabled={uploading} onChange={uploadQr} />
+          </label>
+          {u.qrImage && (
+            <>
+              <img src={u.qrImage} alt="QR" className={`h-12 w-12 object-contain rounded border ${t.b}`} />
+              <button type="button" onClick={removeQr} className="text-xs text-red-500 hover:underline">Remove</button>
+            </>
+          )}
+        </div>
       </div>
     </details>
   );
@@ -164,6 +176,9 @@ export default function CreateCampaign() {
   const [perkInput, setPerkInput] = useState({ platinum: "", gold: "", silver: "", bronze: "" });
   const [brandDefault, setBrandDefault] = useState({ ...emptyBranding });
   const [editingBrand, setEditingBrand] = useState(false);
+  const [platformBrand, setPlatformBrand] = useState({ ...emptyBranding });
+  const [editingPlatform, setEditingPlatform] = useState(false);
+  const [platformOriginalLogo, setPlatformOriginalLogo] = useState("");
 
   const update = (key, val) => setForm((f) => ({ ...f, [key]: val }));
   const headers = { "x-admin-password": adminPw };
@@ -271,6 +286,18 @@ export default function CreateCampaign() {
     } catch { toast.error("Failed to save brand."); }
   };
 
+  const fetchPlatformBrand = () => {
+    api.get("/settings/platform-brand").then(({ data }) => { setPlatformBrand({ ...emptyBranding, ...data }); setPlatformOriginalLogo(data.logo || ""); }).catch(() => {});
+  };
+
+  const savePlatformBrand = async () => {
+    try {
+      await api.post("/admin/settings/platform-brand", { brand: platformBrand }, { headers });
+      setEditingPlatform(false);
+      toast.success("Home page identity updated.");
+    } catch { toast.error("Failed to save."); }
+  };
+
   const refreshDonors = async (campaignId) => {
     try {
       const { data } = await api.get(`/admin/donors/${campaignId}`, { headers });
@@ -357,6 +384,7 @@ export default function CreateCampaign() {
         fetchAnalytics();
         fetchSettings();
         fetchBrandDefault();
+        fetchPlatformBrand();
       });
     } catch { setAuthError("Wrong admin password."); }
     finally { setLoggingIn(false); }
@@ -632,7 +660,7 @@ export default function CreateCampaign() {
       {/* Tabs */}
       <div className="flex gap-2 flex-wrap">
         {["campaigns", "settings", "tiers", "analytics"].map((t) => (
-          <button key={t} onClick={() => { setTab(t); if (t === "analytics" || t === "tiers") fetchAnalytics(); if (t === "tiers") fetchTierPerks(); if (t === "settings") { fetchSettings(); fetchPendingDonations(); fetchBrandDefault(); } }}
+          <button key={t} onClick={() => { setTab(t); if (t === "analytics" || t === "tiers") fetchAnalytics(); if (t === "tiers") fetchTierPerks(); if (t === "settings") { fetchSettings(); fetchPendingDonations(); fetchBrandDefault(); fetchPlatformBrand(); } }}
             className={`px-5 py-2 rounded-full text-sm font-semibold transition-all ${
               tab === t ? "bg-amber-700 text-white shadow-md" : "bg-white text-amber-700 border border-amber-200 hover:bg-amber-50"
             }`}>
@@ -1066,6 +1094,56 @@ export default function CreateCampaign() {
             )}
           </div>
 
+          {/* Home Page / Platform Identity */}
+          <div className="bg-white rounded-2xl shadow-md p-5 border border-amber-100 space-y-3">
+            <div className="flex justify-between items-center">
+              <h3 className="font-serif font-bold text-amber-900">🏠 Home Page Identity</h3>
+              {!editingPlatform ? (
+                <button onClick={() => setEditingPlatform(true)} className="text-xs text-[#D35400] font-medium hover:underline">✏️ Edit</button>
+              ) : (
+                <div className="flex gap-2">
+                  <button onClick={savePlatformBrand} className="text-xs bg-[#D35400] text-white px-3 py-1 rounded-lg hover:bg-[#B94500]">Save</button>
+                  <button onClick={() => { setEditingPlatform(false); fetchPlatformBrand(); }} className="text-xs border border-gray-300 text-gray-500 px-3 py-1 rounded-lg hover:bg-gray-50">Cancel</button>
+                </div>
+              )}
+            </div>
+            <p className="text-xs text-[#5D6D7E]">Name, logo and contact shown on the home page and global footer (independent of campaign branding).</p>
+            {editingPlatform ? (
+              <div className="space-y-2">
+                {["name", "logo", "email", "phone", "address"].map((k) => (
+                  <div key={k}>
+                    <input type="text" value={platformBrand[k] || ""} onChange={(e) => setPlatformBrand((b) => ({ ...b, [k]: e.target.value }))}
+                      placeholder={k === "name" ? "Platform name" : k === "logo" ? "Logo image URL (or upload below)" : k === "email" ? "Contact email" : k === "phone" ? "Phone number" : "Address"}
+                      className="w-full px-3 py-2 border border-amber-200 rounded-lg bg-amber-50/50 focus:outline-none focus:ring-2 focus:ring-amber-400 placeholder-amber-300 text-sm" />
+                    {k === "logo" && (
+                      <div className="flex items-center gap-2 mt-1">
+                        <label className="text-xs text-[#D35400] font-medium cursor-pointer hover:underline">
+                          📷 Upload logo
+                          <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadLogo(e.target.files?.[0], (url) => setPlatformBrand((b) => ({ ...b, logo: url })))} />
+                        </label>
+                        {platformBrand.logo && (
+                          <>
+                            <img src={platformBrand.logo} alt="logo" className="h-8 w-8 object-contain rounded border border-amber-200" />
+                            <button type="button" onClick={() => { const old = platformBrand.logo; setPlatformBrand((b) => ({ ...b, logo: "" })); if (old && old !== platformOriginalLogo && old !== "/logo.svg") deleteCloudImage(old); }} className="text-xs text-red-500 hover:underline">Remove</button>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="flex items-center gap-3 bg-[#FDF2E9] rounded-xl p-3">
+                {platformBrand.logo && <img src={platformBrand.logo} alt={platformBrand.name} className="w-12 h-12 rounded-lg object-contain border border-[#E8DCCF] flex-shrink-0" />}
+                <div className="text-sm min-w-0">
+                  <p className="font-semibold text-[#D35400] truncate">{platformBrand.name}</p>
+                  <p className="text-xs text-[#5D6D7E] truncate">{platformBrand.email}{platformBrand.phone ? ` · ${platformBrand.phone}` : ""}</p>
+                  {platformBrand.address && <p className="text-xs text-[#5D6D7E] truncate">{platformBrand.address}</p>}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Payment Mode Toggle */}
           <div className="bg-white rounded-2xl shadow-md p-5 border border-amber-100">
             <h3 className="font-serif font-bold text-amber-900 mb-4">💳 Payment Mode</h3>
@@ -1106,6 +1184,7 @@ export default function CreateCampaign() {
               {upiId && !editingUpi ? (
                 <div className="space-y-3">
                   <div className="flex items-center gap-3 bg-[#FDF2E9] rounded-xl p-3">
+                    {qrImage && <img src={qrImage} alt="QR" className="w-20 h-20 rounded-lg border border-[#E8DCCF] object-contain" />}
                     <div className="space-y-1">
                       <div>
                         <p className="text-xs text-[#5D6D7E]">UPI ID</p>
@@ -1127,6 +1206,21 @@ export default function CreateCampaign() {
                     <label className="block text-sm font-medium text-amber-800 mb-1">UPI ID</label>
                     <input type="text" value={upiId} onChange={(e) => setUpiId(e.target.value)} placeholder="e.g. iskconujjain@upi"
                       className="w-full px-3 py-2 border border-amber-200 rounded-lg bg-amber-50/50 focus:outline-none focus:ring-2 focus:ring-amber-400 placeholder-amber-300" />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-amber-800 mb-1">QR Code Image <span className="text-amber-400 font-normal">(shown to desktop donors to scan)</span></label>
+                    <div className="flex items-center gap-2">
+                      <label className="inline-block px-4 py-2 rounded-lg border text-sm font-medium cursor-pointer bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100">
+                        📷 Upload QR
+                        <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadLogo(e.target.files?.[0], (url) => setQrImage(url))} />
+                      </label>
+                      {qrImage && (
+                        <>
+                          <img src={qrImage} alt="QR" className="h-12 w-12 object-contain rounded border border-amber-200" />
+                          <button type="button" onClick={() => setQrImage("")} className="text-xs text-red-500 hover:underline">Remove</button>
+                        </>
+                      )}
+                    </div>
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-amber-800 mb-1">WhatsApp Number (with country code)</label>
